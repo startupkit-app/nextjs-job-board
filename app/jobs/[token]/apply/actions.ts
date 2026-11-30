@@ -2,14 +2,16 @@
 
 import { cookies, headers } from "next/headers";
 import { APPLICATION_FIELDS } from "@/lib/application-context";
-import { applicationSubmission } from "@/lib/application-submission";
+import { applicationSubmission, throttleKey, withoutRejectedContext } from "@/lib/application-submission";
 import { signInsightToken, verifyInsightToken } from "@/lib/insight-cookie";
 import { fetchJob } from "@/lib/jobs";
 import {
   kit,
   KitApiError,
   KitInsightError,
+  type ApplicationInput,
   type ApplicationInsights,
+  type ApplicationResult,
   type InsightAnswerValue,
 } from "@/lib/kit";
 import {
@@ -58,9 +60,9 @@ export async function submitApplication(
 
   const context = applicationSubmission(formData, await headers(), {
     vercel: process.env.VERCEL === "1",
-    trustProxy: process.env.KIT_TRUST_PROXY_HEADERS === "true",
+    header: process.env.KIT_CLIENT_IP_HEADER,
   });
-  if (context.client.ip && !attempt(context.client.ip)) {
+  if (context.client.ip && !attempt(throttleKey(context.client.ip))) {
     return { status: "error", message: RATE_LIMITED_MESSAGE };
   }
 
@@ -144,7 +146,7 @@ export async function submitApplication(
   }
 
   try {
-    const input = {
+    let input: ApplicationInput = {
       email,
       first_name: firstName,
       last_name: lastName,
@@ -154,11 +156,16 @@ export async function submitApplication(
       files: Object.keys(files).length > 0 ? files : undefined,
       ...context,
     };
-    const result = await kit.apply(
-      token,
-      input,
-      { turnstileToken: turnstileToken || undefined }
-    );
+    let result: ApplicationResult | undefined;
+    for (let retry = 0; !result; retry += 1) {
+      try {
+        result = await kit.apply(token, input, { turnstileToken: turnstileToken || undefined });
+      } catch (error) {
+        if (!(error instanceof KitApiError) || error.code !== "invalid_client_context" || !input.client) throw error;
+        console.warn("Kit rejected optional application context:", Object.keys(error.fields ?? {}));
+        input = withoutRejectedContext(input, retry === 0 ? error.fields : undefined);
+      }
+    }
 
     const success = { status: "success", applicationId: result.id, submittedAt: result.submitted_at } as const;
     if (!result.insights?.questions.length) return success;

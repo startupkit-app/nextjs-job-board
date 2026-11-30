@@ -88,7 +88,7 @@ export function ApplyForm({
   const [values, setValues] = useState<Record<string, string>>({});
   const serverErrors = useRef(0);
   const summaryRef = useRef<HTMLDivElement>(null);
-  const formStartedAt = useRef("");
+  const formOpenedAt = useRef<number>(undefined);
 
   const action = useCallback(
     async (previous: FormState, formData: FormData): Promise<FormState> => {
@@ -126,7 +126,7 @@ export function ApplyForm({
     (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       const formData = new FormData(event.currentTarget);
-      addApplicationContext(formData, token, formStartedAt.current);
+      addApplicationContext(formData, token, formOpenedAt.current);
       startTransition(() => formAction(formData));
     },
     [formAction, token]
@@ -155,7 +155,7 @@ export function ApplyForm({
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    formStartedAt.current ||= new Date().toISOString();
+    formOpenedAt.current ??= performance.now();
   }, []);
   const handleFocus = useCallback(
     (event: React.FocusEvent<HTMLFormElement>) => {

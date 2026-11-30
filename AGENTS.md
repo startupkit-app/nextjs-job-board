@@ -20,6 +20,7 @@ Next.js App Router careers-site template on the Kit (startupkit.app) public hiri
 - `NEXT_PUBLIC_STARTUPKIT_PUBLISHABLE_KEY` Kit `pk_` key for browser analytics; empty = analytics off.
 - `NEXT_PUBLIC_STARTUPKIT_BASE_URL` browser counterpart of `STARTUPKIT_BASE_URL`; set only with a custom base URL.
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` renders Cloudflare Turnstile on the apply form.
+- `KIT_CLIENT_IP_HEADER` header a self-hosted ingress sets to the applicant IP; unset on Vercel.
 - `KIT_WEBHOOK_SIGNING_SECRET` HMAC secret for `POST /api/revalidate`; Kit generates it, not you.
 - `NEXT_PUBLIC_COMPANY_NAME` header, titles, JobPosting JSON-LD.
 - Without the secret key, pages render `components/setup-notice.tsx` instead of failing (`kitConfigured` in `lib/kit.ts`).
@@ -27,7 +28,7 @@ Next.js App Router careers-site template on the Kit (startupkit.app) public hiri
 ## Layout
 
 - `@startupkit-app/jobs` is imported in exactly two places: `lib/kit.ts` (secret-key client + re-exported types, `server-only`) and `lib/kit-tracker.ts` (`pk_` analytics tracker, client-safe on purpose). Everything else imports from those.
-- `lib/jobs.ts`, `lib/talent-pool.ts` cached fetchers; `lib/sanitize.ts` HTML sanitizer; `lib/upload-actions.ts` presign Server Action shared by both forms, gated by `lib/upload-rules.ts` (slot type/size limits), `lib/throttle.ts` and `lib/client-ip.ts`; `lib/kit-errors.ts` API error -> form error shaping; `lib/insight-answers.ts` optional-question drafts -> answer values; `lib/insight-cookie.ts` signs the answer-token cookie; `lib/md5.ts` vendored MD5 for upload checksums.
+- `lib/jobs.ts`, `lib/talent-pool.ts` cached fetchers; `lib/sanitize.ts` HTML sanitizer; `lib/upload-actions.ts` presign Server Action shared by both forms, gated by `lib/upload-rules.ts` (slot type/size limits), `lib/throttle.ts` and `lib/client-ip.ts`; `lib/kit-errors.ts` API error -> form error shaping; `lib/insight-answers.ts` optional-question drafts -> answer values; `lib/insight-cookie.ts` signs the answer-token cookie; `lib/md5.ts` vendored MD5 for upload checksums; `lib/application-context.ts` browser visit/URL helpers for the apply form; `lib/application-submission.ts` (`server-only`) builds `application.client`/`utm` and the applicant IP.
 - `app/page.tsx` job list; `app/jobs/[token]/` detail + `apply/` (form, `actions.ts`, `validation.ts`, `insight-deck.tsx` optional questions after apply); `app/talent-pool/`; `app/api/revalidate/route.ts` webhook.
 - `components/`: shared UI. Client components: `file-upload.tsx`, `turnstile.tsx`, `job-filters.tsx` (URL-driven filter state), `kit-analytics.tsx` (view tracking).
 - Path alias `@/*` -> repo root.
@@ -42,6 +43,7 @@ Next.js App Router careers-site template on the Kit (startupkit.app) public hiri
 - Webhook auth is signature-based (`X-Webhook-Signature` HMAC-SHA256 over `<timestamp>.<body>`, 5-minute window), not a bearer token. Read the raw body before parsing.
 - File uploads never hit the Next.js server: browser MD5 -> `createFileUpload` presign -> direct PUT. Do not route file bytes through a Server Action (Vercel 4.5 MB body limit).
 - `createFileUpload(target, meta)` is callable by anyone, so it re-checks the slot (`{ kind: "job", token, field }` or `{ kind: "talent_pool" }`) against the live schema, validates the metadata and throttles per visitor IP before presigning. A new uploader must pass its `target`; keep the gate ahead of any Kit call. See README "Upload safeguards".
+- Applications send `client.ip` only from Vercel's headers or `KIT_CLIENT_IP_HEADER`, never a client-sent `x-forwarded-for`. A `422 invalid_client_context` resends without the named field. See `APPLY.md`.
 - Talent pool: consent checkbox unchecked by default; Server Action forwards first hop of `x-forwarded-for` as `consent_ip_address`. See `TALENT_POOL.md`.
 - Forms use `useActionState`; API errors map through `lib/kit-errors.ts` (`already_applied`, `already_in_talent_pool`, `consent_required`, `turnstile_failed` have dedicated copy).
 - `insights.token` from the apply result answers for the candidate until it expires. `submitApplication` keeps it in an httpOnly session cookie per application (`kit_insights_<application id>`), HMAC-signed with the secret key by `lib/insight-cookie.ts`, and `answerInsight` uses it only when the signature verifies: never return it to the client, pass it as an action argument, put it in a URL or log it. A skipped question sends nothing.

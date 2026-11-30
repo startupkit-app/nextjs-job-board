@@ -20,6 +20,8 @@ const jobs = [
 }));
 
 export const INSIGHT_TOKEN = "insight_fixture_token";
+// A zone newer than the tz database on an older Kit server.
+export const UNKNOWN_TIME_ZONE = "America/Ciudad_Juarez";
 // The employer stopped asking this one after the candidate applied.
 const WITHDRAWN = "mfd_Vx2nQe8k";
 export const insightQuestions = [
@@ -137,6 +139,14 @@ export async function startMockApi() {
       const applicationToken = url.pathname.match(/^\/api\/public\/v1\/jobs\/([^/]+)\/applications$/)?.[1];
       if (jobs.some((item) => item.id === applicationToken)) {
         submissions.push({ path: url.pathname, body: payload });
+        if (payload.application.client?.timezone === UNKNOWN_TIME_ZONE) {
+          json(422, { error: {
+            code: "invalid_client_context",
+            message: "Invalid submission context",
+            fields: { "application.client.timezone": ["must be an IANA time zone"] },
+          } });
+          return;
+        }
         json(201, {
           id: "app_fixture",
           status: "submitted",

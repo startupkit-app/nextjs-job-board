@@ -76,7 +76,7 @@ npm run dev
 | `NEXT_PUBLIC_STARTUPKIT_PUBLISHABLE_KEY` | No | Publishable key (`pk_…`) for browser-side job analytics. Unset = analytics off |
 | `NEXT_PUBLIC_STARTUPKIT_BASE_URL` | No      | Browser-side counterpart of `STARTUPKIT_BASE_URL`, for a custom Kit domain only |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | No       | Cloudflare Turnstile site key — renders the widget on the apply form        |
-| `KIT_TRUST_PROXY_HEADERS`       | No       | Opt in to applicant IP forwarding on a trusted custom ingress. Vercel's platform headers are enabled automatically. |
+| `KIT_CLIENT_IP_HEADER`           | No       | Header your own ingress sets to the applicant's IP (e.g. `x-real-ip`). Unset on Vercel, which is detected automatically |
 | `KIT_WEBHOOK_SIGNING_SECRET`     | No       | Signing secret of the Kit webhook endpoint targeting `POST /api/revalidate` |
 | `NEXT_PUBLIC_COMPANY_NAME`       | No       | Company name for the header, titles, and JobPosting structured data         |
 

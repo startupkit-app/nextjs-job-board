@@ -19,6 +19,11 @@ tagged or released to a registry, so entries are grouped by date instead of vers
 
 ### Added
 
+- Applications carry optional submission context (`application.client`) and the campaign that
+  brought the applicant (`application.utm`), so Kit sees the applicant rather than the server. The
+  applicant IP comes only from Vercel's headers or the header named by `KIT_CLIENT_IP_HEADER`.
+  The apply form adds a honeypot and a per-instance attempt limit per address. Requires
+  `@startupkit-app/jobs` 0.9.0 and a Kit server that accepts `application.client`. See `APPLY.md`
 - Optional questions after apply. When the employer asks candidates a few details in Kit, the apply
   success screen shows them one card at a time (`app/jobs/[token]/apply/insight-deck.tsx`): every
   question type, save per card, Skip without a request, Stop here, Review and Change, and Kit's own
