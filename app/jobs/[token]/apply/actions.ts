@@ -1,6 +1,8 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { APPLICATION_FIELDS } from "@/lib/application-context";
+import { applicationSubmission } from "@/lib/application-submission";
 import { signInsightToken, verifyInsightToken } from "@/lib/insight-cookie";
 import { fetchJob } from "@/lib/jobs";
 import {
@@ -16,6 +18,7 @@ import {
   RATE_LIMITED_MESSAGE,
   type FieldErrors,
 } from "@/lib/kit-errors";
+import { createThrottle } from "@/lib/throttle";
 
 // ─── Types shared with the client form (type-only — erased at runtime) ───────
 
@@ -35,6 +38,7 @@ export type InsightAnswerState =
 
 /** Core contact fields submitted at the top level of the application payload. */
 const CORE_FIELDS = new Set(["email", "first_name", "last_name", "phone"]);
+const attempt = createThrottle({ limit: 12, windowMs: 10 * 60 * 1000 });
 
 /**
  * Server Action bound to the job token from the client form:
@@ -48,6 +52,18 @@ export async function submitApplication(
   _previous: ApplyState,
   formData: FormData
 ): Promise<ApplyState> {
+  if (formData.get(APPLICATION_FIELDS.website)) {
+    return { status: "error", message: "Your application couldn't be submitted." };
+  }
+
+  const context = applicationSubmission(formData, await headers(), {
+    vercel: process.env.VERCEL === "1",
+    trustProxy: process.env.KIT_TRUST_PROXY_HEADERS === "true",
+  });
+  if (context.client.ip && !attempt(context.client.ip)) {
+    return { status: "error", message: RATE_LIMITED_MESSAGE };
+  }
+
   const job = await fetchJob(token);
   if (!job) {
     return { status: "error", message: "This job posting no longer exists." };
@@ -128,17 +144,19 @@ export async function submitApplication(
   }
 
   try {
+    const input = {
+      email,
+      first_name: firstName,
+      last_name: lastName,
+      phone: phone || undefined,
+      responses,
+      resume_signed_id: resumeSignedId || undefined,
+      files: Object.keys(files).length > 0 ? files : undefined,
+      ...context,
+    };
     const result = await kit.apply(
       token,
-      {
-        email,
-        first_name: firstName,
-        last_name: lastName,
-        phone: phone || undefined,
-        responses,
-        resume_signed_id: resumeSignedId || undefined,
-        files: Object.keys(files).length > 0 ? files : undefined,
-      },
+      input,
       { turnstileToken: turnstileToken || undefined }
     );
 

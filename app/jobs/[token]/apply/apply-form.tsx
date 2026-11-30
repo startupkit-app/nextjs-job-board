@@ -12,6 +12,7 @@ import {
 } from "react";
 import { FileUpload } from "@/components/file-upload";
 import { Turnstile } from "@/components/turnstile";
+import { addApplicationContext, APPLICATION_FIELDS } from "@/lib/application-context";
 import type { ApplicationForm, FormField, Question } from "@/lib/kit";
 import type { FieldErrors } from "@/lib/kit-errors";
 import { tracker } from "@/lib/kit-tracker";
@@ -87,6 +88,7 @@ export function ApplyForm({
   const [values, setValues] = useState<Record<string, string>>({});
   const serverErrors = useRef(0);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const formStartedAt = useRef("");
 
   const action = useCallback(
     async (previous: FormState, formData: FormData): Promise<FormState> => {
@@ -124,9 +126,10 @@ export function ApplyForm({
     (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       const formData = new FormData(event.currentTarget);
+      addApplicationContext(formData, token, formStartedAt.current);
       startTransition(() => formAction(formData));
     },
-    [formAction]
+    [formAction, token]
   );
 
   // A11y: one alert region is the single focus target on failure. Focusing the
@@ -152,6 +155,7 @@ export function ApplyForm({
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
+    formStartedAt.current ||= new Date().toISOString();
   }, []);
   const handleFocus = useCallback(
     (event: React.FocusEvent<HTMLFormElement>) => {
@@ -210,6 +214,10 @@ export function ApplyForm({
 
   return (
     <form onSubmit={handleSubmit} onFocus={handleFocus} onInput={handleInput} noValidate className="space-y-7">
+      <label hidden>
+        Leave this field empty
+        <input name={APPLICATION_FIELDS.website} tabIndex={-1} autoComplete="off" />
+      </label>
       {state.status === "error" && (
         <div
           ref={summaryRef}

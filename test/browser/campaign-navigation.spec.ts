@@ -44,11 +44,38 @@ test("campaign attribution survives browsing, filter clearing, application and s
   await expect(page.getByRole("heading", { name: "Application submitted", exact: true })).toBeVisible();
   const submissions = await (await request.get(`${apiUrl}/__submissions`)).json();
   expect(submissions).toEqual([{ path: "/api/public/v1/jobs/design-token/applications", body: {
-    application: { first_name: "Test", last_name: "Applicant", email: "applicant@example.test", responses: {} },
+    application: {
+      first_name: "Test",
+      last_name: "Applicant",
+      email: "applicant@example.test",
+      responses: {},
+      utm: { utm_source: "job-board", utm_medium: "job_feed", utm_campaign: "autumn-hiring" },
+      client: expect.objectContaining({
+        form_started_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        landing_url: expect.stringMatching(new RegExp(`${prefix}/jobs/design-token$`)),
+        submitted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        timezone: expect.any(String),
+        user_agent: expect.any(String),
+        portal_checks: { turnstile: "skipped", honeypot: "clean" },
+      }),
+    },
   } }]);
   await page.getByRole("link", { name: "Back to open roles", exact: true }).click();
   await expectCampaign(page, "/");
   await expect(page.getByRole("heading", { name: "Open roles", exact: true })).toBeVisible();
+});
+
+test("applications with a filled honeypot stop before reaching Kit", async ({ page, request }) => {
+  await page.goto(`${prefix}/jobs/design-token/apply`);
+  await page.getByRole("textbox", { name: "First name", exact: true }).fill("Test");
+  await page.getByRole("textbox", { name: "Last name", exact: true }).fill("Applicant");
+  await page.getByRole("textbox", { name: "Email", exact: true }).fill("applicant@example.test");
+  await page.locator("input[name=__kit_website]").evaluate((input: HTMLInputElement) => {
+    input.value = "https://example.test";
+  });
+  await page.getByRole("button", { name: "Submit application", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Your application couldn't be submitted." })).toBeFocused();
+  expect(await (await request.get(`${apiUrl}/__submissions`)).json()).toEqual([]);
 });
 
 test("campaign attribution survives talent-pool submission and its success return", async ({ page, request }) => {

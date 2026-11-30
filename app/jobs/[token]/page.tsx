@@ -4,6 +4,7 @@ import { HiringProcess } from "@/components/hiring-process";
 import { JobLink } from "@/components/job-link";
 import { TrackJobView } from "@/components/kit-analytics";
 import { Salary } from "@/components/salary";
+import { RememberApplicationVisit } from "@/components/remember-application-visit";
 import { formatDate, formatEmploymentType, formatJobLocation } from "@/lib/format";
 import { jobPostingJsonLd, serializeJsonLd } from "@/lib/jsonld";
 import { fetchJob } from "@/lib/jobs";
@@ -57,6 +58,7 @@ export default async function JobPage({ params }: { params: Params }) {
   return (
     <article className="space-y-8">
       <TrackJobView job={job.id} />
+      <RememberApplicationVisit job={job.id} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jobPostingJsonLd(job)) }}
