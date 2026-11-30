@@ -1,13 +1,17 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { APPLICATION_FIELDS } from "@/lib/application-context";
+import { applicationSubmission, throttleKey, withoutRejectedContext } from "@/lib/application-submission";
 import { signInsightToken, verifyInsightToken } from "@/lib/insight-cookie";
 import { fetchJob } from "@/lib/jobs";
 import {
   kit,
   KitApiError,
   KitInsightError,
+  type ApplicationInput,
   type ApplicationInsights,
+  type ApplicationResult,
   type InsightAnswerValue,
 } from "@/lib/kit";
 import {
@@ -16,6 +20,7 @@ import {
   RATE_LIMITED_MESSAGE,
   type FieldErrors,
 } from "@/lib/kit-errors";
+import { createThrottle } from "@/lib/throttle";
 
 // ─── Types shared with the client form (type-only — erased at runtime) ───────
 
@@ -35,6 +40,7 @@ export type InsightAnswerState =
 
 /** Core contact fields submitted at the top level of the application payload. */
 const CORE_FIELDS = new Set(["email", "first_name", "last_name", "phone"]);
+const attempt = createThrottle({ limit: 12, windowMs: 10 * 60 * 1000 });
 
 /**
  * Server Action bound to the job token from the client form:
@@ -48,6 +54,18 @@ export async function submitApplication(
   _previous: ApplyState,
   formData: FormData
 ): Promise<ApplyState> {
+  if (formData.get(APPLICATION_FIELDS.website)) {
+    return { status: "error", message: "Your application couldn't be submitted." };
+  }
+
+  const context = applicationSubmission(formData, await headers(), {
+    vercel: process.env.VERCEL === "1",
+    header: process.env.KIT_CLIENT_IP_HEADER,
+  });
+  if (context.client.ip && !attempt(throttleKey(context.client.ip))) {
+    return { status: "error", message: RATE_LIMITED_MESSAGE };
+  }
+
   const job = await fetchJob(token);
   if (!job) {
     return { status: "error", message: "This job posting no longer exists." };
@@ -128,19 +146,26 @@ export async function submitApplication(
   }
 
   try {
-    const result = await kit.apply(
-      token,
-      {
-        email,
-        first_name: firstName,
-        last_name: lastName,
-        phone: phone || undefined,
-        responses,
-        resume_signed_id: resumeSignedId || undefined,
-        files: Object.keys(files).length > 0 ? files : undefined,
-      },
-      { turnstileToken: turnstileToken || undefined }
-    );
+    let input: ApplicationInput = {
+      email,
+      first_name: firstName,
+      last_name: lastName,
+      phone: phone || undefined,
+      responses,
+      resume_signed_id: resumeSignedId || undefined,
+      files: Object.keys(files).length > 0 ? files : undefined,
+      ...context,
+    };
+    let result: ApplicationResult | undefined;
+    for (let retry = 0; !result; retry += 1) {
+      try {
+        result = await kit.apply(token, input, { turnstileToken: turnstileToken || undefined });
+      } catch (error) {
+        if (!(error instanceof KitApiError) || error.code !== "invalid_client_context" || !input.client) throw error;
+        console.warn("Kit rejected optional application context:", Object.keys(error.fields ?? {}));
+        input = withoutRejectedContext(input, retry === 0 ? error.fields : undefined);
+      }
+    }
 
     const success = { status: "success", applicationId: result.id, submittedAt: result.submitted_at } as const;
     if (!result.insights?.questions.length) return success;
