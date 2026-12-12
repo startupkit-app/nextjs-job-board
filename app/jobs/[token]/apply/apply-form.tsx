@@ -58,10 +58,12 @@ export function ApplyForm({
   token,
   jobTitle,
   form,
+  heading,
 }: {
   token: string;
   jobTitle: string;
   form: ApplicationForm;
+  heading: React.ReactNode;
 }) {
   const coreFields = useMemo(
     () =>
@@ -212,7 +214,7 @@ export function ApplyForm({
 
   const turnstileSitekey = form.turnstile.sitekey || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || null;
 
-  return (
+  const applicationForm = (
     <form onSubmit={handleSubmit} onFocus={handleFocus} onInput={handleInput} noValidate className="space-y-7">
       <label hidden>
         Leave this field empty
@@ -364,6 +366,8 @@ export function ApplyForm({
       </div>
     </form>
   );
+
+  return <>{heading}{applicationForm}</>;
 }
 
 // ─── Field renderer (all 8 FormField types) ───────────────────────────────────
@@ -675,13 +679,14 @@ function SuccessPanel({
 }) {
   // With questions below, the way out moves under them so it doesn't read as the end of the page.
   if (insights) {
+    const video = insights.questions.some((card) => card.type === "video");
     return (
-      <div>
-        <SuccessStatus jobTitle={jobTitle} applicationId={applicationId} />
+      <div className={video ? "mx-auto max-w-xl" : undefined}>
+        <SuccessStatus jobTitle={jobTitle} applicationId={applicationId} compact={video} />
         <InsightDeck applicationId={applicationId} insights={insights} />
         <JobLink
           href="/"
-          className="mt-8 inline-block text-sm font-medium text-zinc-600 hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400"
+          className="mt-4 inline-block text-sm font-medium text-zinc-600 hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400"
         >
           ← Back to open roles
         </JobLink>
@@ -702,6 +707,7 @@ function SuccessPanel({
 }
 
 function SuccessStatus({
+  compact,
   jobTitle,
   applicationId,
   children,
@@ -709,10 +715,37 @@ function SuccessStatus({
   jobTitle: string;
   applicationId: string;
   children?: React.ReactNode;
+  compact?: boolean;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, []);
+
+  if (compact) {
+    return (
+      <div className="text-center">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="flex items-center justify-center gap-2 font-semibold text-emerald-800 outline-none dark:text-emerald-300"
+        >
+          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-emerald-600 text-white">
+            ✓
+          </span>
+          Application submitted
+        </h1>
+        <p className="mt-1 text-2xl font-bold tracking-tight text-balance [overflow-wrap:anywhere]">{jobTitle}</p>
+        <p className="mt-1 text-sm leading-5 text-zinc-600 dark:text-zinc-400">
+          We’ve emailed you a confirmation.
+          <span className="block [overflow-wrap:anywhere]">Reference: <code>{applicationId}</code></span>
+        </p>
+      </div>
+    );
+  }
   return (
     <div
-      role="status"
       className="rounded-xl border border-emerald-300 bg-emerald-50 px-6 py-10 text-center dark:border-emerald-800 dark:bg-emerald-950"
     >
       <div
@@ -721,9 +754,9 @@ function SuccessStatus({
       >
         ✓
       </div>
-      <h2 className="mt-4 text-lg font-semibold text-emerald-900 dark:text-emerald-100">
+      <h1 ref={heading} tabIndex={-1} className="mt-4 text-lg font-semibold text-emerald-900 outline-none dark:text-emerald-100">
         Application submitted
-      </h2>
+      </h1>
       <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-emerald-800 dark:text-emerald-200">
         Thanks for applying for <strong>{jobTitle}</strong>. We&apos;ve emailed you a confirmation
         and will be in touch about next steps.

@@ -17,6 +17,7 @@ const SECONDS_PER_TYPE: Record<InsightQuestion["type"], number> = {
   tags: 20,
   url: 20,
   textarea: 60,
+  video: 90,
 };
 
 export function isAnswered(question: InsightQuestion): boolean {
@@ -26,7 +27,7 @@ export function isAnswered(question: InsightQuestion): boolean {
 export function estimatedMinutes(questions: InsightQuestion[]): number {
   const seconds = questions
     .filter((question) => !isAnswered(question))
-    .reduce((sum, question) => sum + (SECONDS_PER_TYPE[question.type] ?? 15), 0);
+    .reduce((sum, question) => sum + (question.max_duration_seconds ?? SECONDS_PER_TYPE[question.type] ?? 15), 0);
   return Math.max(1, Math.round(seconds / 60));
 }
 
@@ -36,7 +37,7 @@ export function tagSuggestions(question: InsightQuestion): string[] {
 
 export function draftFor(question: InsightQuestion): InsightDraft {
   const answer = question.answer;
-  if (answer === undefined) return { text: "", picked: [] };
+  if (answer === undefined || question.type === "video") return { text: "", picked: [] };
   if (question.type === "tags") {
     const tags = Array.isArray(answer) ? answer : [String(answer)];
     const suggestions = tagSuggestions(question);
@@ -55,6 +56,8 @@ export function draftFor(question: InsightQuestion): InsightDraft {
 export function answerFor(question: InsightQuestion, draft: InsightDraft): InsightAnswerValue | null {
   const text = draft.text.trim();
   switch (question.type) {
+    case "video":
+      return null;
     case "tags": {
       const typed = text.split(",").map((tag) => tag.trim()).filter(Boolean);
       const tags = [...draft.picked, ...typed];
@@ -73,6 +76,8 @@ export function displayAnswer(question: InsightQuestion): string {
   const answer = question.answer;
   if (answer === undefined) return "";
   switch (question.type) {
+    case "video":
+      return "Video shared";
     case "boolean":
       return answer === true ? "Yes" : "No";
     case "rating":

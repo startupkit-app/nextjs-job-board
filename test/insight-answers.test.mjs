@@ -48,3 +48,11 @@ test("the time estimate counts only what is still unanswered", () => {
   assert.equal(estimatedMinutes(cards), 2);
   assert.equal(estimatedMinutes([question("boolean")]), 1);
 });
+
+test("review shows a shared video without turning its marker into a new draft", () => {
+  const video = question("video", { answer: true });
+  assert.equal(displayAnswer(video), "Video shared");
+  assert.deepEqual(draftFor(video), draft(""));
+  assert.equal(answerFor(video, draftFor(video)), null);
+  assert.equal(estimatedMinutes([question("video", { max_duration_seconds: 90 })]), 2);
+});

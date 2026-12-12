@@ -24,6 +24,14 @@ export const INSIGHT_TOKEN = "insight_fixture_token";
 export const UNKNOWN_TIME_ZONE = "America/Ciudad_Juarez";
 // The employer stopped asking this one after the candidate applied.
 const WITHDRAWN = "mfd_Vx2nQe8k";
+export const videoQuestion = {
+  id: "mfd_tVqQ8n7j",
+  type: "video",
+  prompt: "What would you like to build with us?",
+  prompt_video_url: "https://videos.example.test/welcome.webm",
+  max_duration_seconds: 90,
+  max_bytes: 26_214_400,
+};
 export const insightQuestions = [
   { id: "mfd_3k9QpL2x", type: "text", prompt: "Which city are you based in?", max_length: 255 },
   { id: "mfd_8Hn2vRt1", type: "boolean", prompt: "Are you open to joining the on-call rotation, one week in six?" },
@@ -42,6 +50,9 @@ export const insightQuestions = [
 function insightAnswer(id, payload, state) {
   const reject = (code, message, id) => [422, { error: { code, message, id } }];
   if (state.closed || payload.token !== INSIGHT_TOKEN) return reject("insights_closed", "These questions are closed.");
+  if (id === videoQuestion.id && payload.answer.value === "signed_fixture_video") {
+    return [200, { answer: { id, value: true, answered_at: "2026-10-05T12:01:00Z" }, remaining: 0 }];
+  }
   const question = insightQuestions.find((item) => item.id === id && item.id !== WITHDRAWN);
   if (!question) return reject("not_askable", "This question isn't asked anymore.", id);
   let value = payload.answer.value;
@@ -136,6 +147,14 @@ export async function startMockApi() {
     }
     if (request.method === "POST") {
       const payload = await readJson(request);
+      if (url.pathname === `/api/public/v1/insight_answers/${videoQuestion.id}/video_upload`) {
+        submissions.push({ path: url.pathname, body: payload });
+        json(201, {
+          signed_id: "signed_fixture_video",
+          direct_upload: { url: "https://storage.example.test/video", headers: { "Content-Type": payload.blob.content_type } },
+        });
+        return;
+      }
       const applicationToken = url.pathname.match(/^\/api\/public\/v1\/jobs\/([^/]+)\/applications$/)?.[1];
       if (jobs.some((item) => item.id === applicationToken)) {
         submissions.push({ path: url.pathname, body: payload });
@@ -147,6 +166,7 @@ export async function startMockApi() {
           } });
           return;
         }
+        const video = payload.application.email === "video@example.test";
         json(201, {
           id: "app_fixture",
           status: "submitted",
@@ -154,7 +174,11 @@ export async function startMockApi() {
           submitted_at: "2026-10-05T12:00:00Z",
           // Only the engineering job asks questions, so the design job keeps the plain success screen.
           ...(applicationToken === "engineering-token" && {
-            insights: { token: INSIGHT_TOKEN, expires_at: "2026-10-19T12:00:00Z", questions: insightQuestions },
+            insights: {
+              token: INSIGHT_TOKEN,
+              expires_at: video ? "2027-01-19T12:00:00Z" : "2026-10-19T12:00:00Z",
+              questions: video ? [videoQuestion] : insightQuestions,
+            },
           }),
         });
         return;

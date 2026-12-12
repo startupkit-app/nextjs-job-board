@@ -19,6 +19,11 @@ tagged or released to a registry, so entries are grouped by date instead of vers
 
 ### Added
 
+- Optional video replies on the application confirmation screen. Candidates see the text
+  question and any recruiter introduction, then can record or choose a clip, review, retake, share or skip.
+  Browsers without recording support offer a file picker. Recordings stay on the device
+  until the candidate chooses **Share video**. See
+  [Video answers](APPLY.md#video-answers) for hosting requirements and the upload contract.
 - Applications carry optional submission context (`application.client`) and the campaign that
   brought the applicant (`application.utm`), so Kit sees the applicant rather than the server. The
   applicant IP comes only from Vercel's headers or the header named by `KIT_CLIENT_IP_HEADER`.
@@ -110,6 +115,23 @@ tagged or released to a registry, so entries are grouped by date instead of vers
   page importing the tracker: Next.js inlines `""`, and `createTracker` in SDK 0.5.0 throws on
   `new URL("…", "")`. `lib/kit-tracker.ts` now passes `|| undefined`, and `.env.example` ships
   the variable commented out
+
+### Upgrade guide for video answers
+
+1. Start with a fork that supports [optional questions](#upgrade-guide-optional-questions-after-apply-for-existing-forks)
+   and a Kit server that supports video questions. Jobs with no video question need no changes.
+2. Bring over `insight-video.tsx`, `insight-deck.tsx`, `apply-form.tsx` and `actions.ts` from
+   `app/jobs/[token]/apply/`. Include the updates to `lib/insight-answers.ts`,
+   `lib/insight-cookie.ts`, `lib/upload-actions.ts`, `lib/upload-rules.ts` and the exported
+   `putWithProgress` helper in `components/file-upload.tsx`.
+3. Copy `lib/kit.ts` for compatibility with the current 0.9 SDK. When upgrading to
+   `@startupkit-app/jobs@^0.10.0`, this adapter automatically uses the SDK's video method.
+   Keep the secret key and answer token on the server. A publishable-key submission returns
+   a 202 acknowledgment without the optional questions.
+4. Copy the updated browser fixture, deck spec and answer unit test. Run `npm run lint`,
+   `npm run typecheck`, `npm test` and `npm run test:browser`. Verify on your own HTTPS
+   deployment that a video appears on the intended application after sharing and that a skip
+   leaves the application complete.
 
 ### Upgrade guide: optional questions after apply for existing forks
 

@@ -3,7 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { APPLICATION_FIELDS } from "@/lib/application-context";
 import { applicationSubmission, throttleKey, withoutRejectedContext } from "@/lib/application-submission";
-import { signInsightToken, verifyInsightToken } from "@/lib/insight-cookie";
+import { insightCookie, signInsightToken, verifyInsightToken } from "@/lib/insight-cookie";
 import { fetchJob } from "@/lib/jobs";
 import {
   kit,
@@ -13,6 +13,7 @@ import {
   type ApplicationInsights,
   type ApplicationResult,
   type InsightAnswerValue,
+  type InsightQuestion,
 } from "@/lib/kit";
 import {
   INSIGHT_SAVE_FAILED_MESSAGE,
@@ -29,7 +30,7 @@ export type ApplyState =
   | { status: "success"; applicationId: string; submittedAt: string; insights?: DeckInsights }
   | { status: "error"; message: string; fieldErrors?: FieldErrors };
 
-export type DeckInsights = Omit<ApplicationInsights, "token">;
+export type DeckInsights = Omit<ApplicationInsights, "token" | "questions"> & { questions: InsightQuestion[] };
 
 export type InsightAnswerState =
   | { status: "saved"; value: InsightAnswerValue; remaining: number }
@@ -214,11 +215,6 @@ export async function submitApplication(
 }
 
 const INVALID_ANSWER_MESSAGE = "That answer couldn't be saved. Check it and try again.";
-
-// Per application, so a second apply to the same job in this browser can't redirect the first deck.
-function insightCookie(applicationId: string): string {
-  return `kit_insights_${encodeURIComponent(applicationId)}`;
-}
 
 export async function answerInsight(
   applicationId: string,
