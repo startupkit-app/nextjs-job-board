@@ -106,6 +106,9 @@ tagged or released to a registry, so entries are grouped by date instead of vers
 
 ### Fixed
 
+- Switching tabs during a video answer now releases the camera and microphone immediately
+  and pauses playback. Candidates can review the finished take when they return. Leaving
+  during camera setup keeps their previous take. Only **Share video** uploads a reply.
 - `application.started` fired on every direct load of an apply page, so the funnel's "started"
   equalled apply-page views. The `mounted` ref only skipped React's autofocus on client-side
   navigation; on a hard load the form streams in behind `loading.tsx` and the browser focuses

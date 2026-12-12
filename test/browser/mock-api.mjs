@@ -6,6 +6,7 @@ const turnstile = { required: false, sitekey: null };
 const alertTurnstile = { required: true, sitekey: "fixture-sitekey" };
 const jobs = [
   { id: "engineering-token", title: "Platform Engineer", department: "Engineering", remote: true },
+  { id: "video-token", title: "Product Engineer", department: "Engineering", remote: true },
   { id: "design-token", title: "Product Designer", department: "Product", remote: false },
 ].map((job) => ({
   ...job,
@@ -147,6 +148,14 @@ export async function startMockApi() {
     }
     if (request.method === "POST") {
       const payload = await readJson(request);
+      if (url.pathname === "/api/public/v1/direct_uploads") {
+        submissions.push({ path: url.pathname, body: payload });
+        json(201, {
+          signed_id: "signed_fixture_resume",
+          direct_upload: { url: "https://storage.example.test/resume", headers: { "Content-Type": payload.blob.content_type } },
+        });
+        return;
+      }
       if (url.pathname === `/api/public/v1/insight_answers/${videoQuestion.id}/video_upload`) {
         submissions.push({ path: url.pathname, body: payload });
         json(201, {
@@ -166,14 +175,15 @@ export async function startMockApi() {
           } });
           return;
         }
-        const video = payload.application.email === "video@example.test";
+        const video = applicationToken === "video-token";
+        const hasResume = payload.application.resume_signed_id === "signed_fixture_resume";
         json(201, {
           id: "app_fixture",
           status: "submitted",
           job: applicationToken,
           submitted_at: "2026-10-05T12:00:00Z",
-          // Only the engineering job asks questions, so the design job keeps the plain success screen.
-          ...(applicationToken === "engineering-token" && {
+          // Kit offers a job's optional questions only after a CV is attached.
+          ...(hasResume && (video || applicationToken === "engineering-token") && {
             insights: {
               token: INSIGHT_TOKEN,
               expires_at: video ? "2027-01-19T12:00:00Z" : "2026-10-19T12:00:00Z",

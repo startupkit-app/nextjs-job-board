@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { putWithProgress } from "@/components/file-upload";
 import { formatBytes } from "@/lib/format";
 import type { InsightQuestion } from "@/lib/kit";
@@ -62,41 +62,45 @@ export async function shareVideo(
   return answerInsight(applicationId, id, upload.signedId);
 }
 
-function PromptVideo({ src }: { src: string }) {
-  const ref = useRef<HTMLVideoElement>(null);
+function PromptVideo({ src, player }: { src: string; player: React.RefObject<HTMLVideoElement | null> }) {
   const [offerSound, setOfferSound] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
-    const video = ref.current;
+    const video = player.current;
     if (!video || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     let started = false;
+    let visible = false;
+    const autoplay = () => {
+      if (started || !visible || document.hidden) return;
+      started = true;
+      video.play().catch((error) => {
+        if (!video.isConnected || document.hidden || !visible || error.name !== "NotAllowedError") return;
+        video.muted = true;
+        setOfferSound(true);
+        void video.play().catch(() => {}); // The native controls still work.
+      });
+    };
     const visibility = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio < 0.5) {
-        video.pause();
-      } else if (!started) {
-        started = true;
-        video.play().catch((error) => {
-          if (!video.isConnected || error.name !== "NotAllowedError") return;
-          video.muted = true;
-          setOfferSound(true);
-          void video.play().catch(() => {}); // The native controls still work.
-        });
-      }
+      visible = entry.intersectionRatio >= 0.5;
+      if (visible) autoplay();
+      else video.pause();
     }, { threshold: 0.5 });
     visibility.observe(video);
+    document.addEventListener("visibilitychange", autoplay);
     return () => {
+      document.removeEventListener("visibilitychange", autoplay);
       visibility.disconnect();
       video.pause();
     };
-  }, []);
+  }, [player]);
 
   if (unavailable) return null;
   return (
     <div className="relative">
       <video
-        ref={ref}
+        ref={player}
         aria-label="Video from the hiring team"
         className={frame}
         src={src}
@@ -111,7 +115,7 @@ function PromptVideo({ src }: { src: string }) {
           type="button"
           className={`${button} absolute top-2 left-2 bg-black/75 px-3 text-white focus-visible:outline-white`}
           onClick={() => {
-            const video = ref.current!;
+            const video = player.current!;
             video.currentTime = 0;
             video.muted = false;
             void video.play().catch(() => {});
@@ -127,11 +131,17 @@ function PromptVideo({ src }: { src: string }) {
   );
 }
 
-function release(recorder: MediaRecorder) {
-  recorder.onstop = null;
-  recorder.onerror = null;
+function stopRecording(recorder: MediaRecorder | null) {
+  if (!recorder) return;
+  // The final chunk and stop event arrive asynchronously, even after the
+  // devices have been released. Keep both handlers until the take is ready.
   if (recorder.state === "recording") recorder.stop();
   recorder.stream.getTracks().forEach((track) => track.stop());
+}
+
+function release(recorder: MediaRecorder) {
+  recorder.onstop = recorder.onerror = recorder.ondataavailable = null;
+  stopRecording(recorder);
 }
 
 export function VideoAnswer({
@@ -160,23 +170,29 @@ export function VideoAnswer({
   const [take, setTake] = useState<{ file: File; url: string; recorded: boolean } | null>(null);
   const [playable, setPlayable] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const player = useRef<HTMLVideoElement>(null);
   const recordButton = useRef<HTMLButtonElement>(null);
   const camera = useRef<MediaRecorder | null>(null);
-  const attempt = useRef(0);
+  const attempt = useRef<symbol | null>(null);
+
+  const hide = useEffectEvent(() => {
+    player.current?.pause();
+    attempt.current = null; // Ignore a pending grant, even after returning to the tab.
+    stopRecording(camera.current);
+    if (stage === "opening" || stage === "ready") setStage(take ? "preview" : "intro");
+  });
 
   useEffect(() => {
-    function close() {
-      attempt.current++;
-      if (camera.current) release(camera.current);
+    function visibilityChanged() {
+      if (document.hidden) hide();
     }
-    function hide() {
-      close();
-      setStage((current) => current === "preview" ? "preview" : "intro");
-    }
+    document.addEventListener("visibilitychange", visibilityChanged);
     window.addEventListener("pagehide", hide);
     return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
       window.removeEventListener("pagehide", hide);
-      close();
+      attempt.current = null;
+      if (camera.current) release(camera.current);
     };
   }, []);
 
@@ -195,7 +211,8 @@ export function VideoAnswer({
     if (stage !== "recording") return;
     const start = performance.now();
     const clock = window.setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 250);
-    const stop = window.setTimeout(() => camera.current?.stop(), limit * 1000);
+    const recorder = camera.current;
+    const stop = window.setTimeout(() => stopRecording(recorder), limit * 1000);
     return () => {
       clearInterval(clock);
       clearTimeout(stop);
@@ -203,14 +220,16 @@ export function VideoAnswer({
   }, [stage, limit]);
 
   async function openCamera() {
-    if (!mimeType) return;
+    if (!mimeType || document.hidden) return;
+    player.current?.pause();
     setError("");
-    const request = ++attempt.current;
+    const request = Symbol();
+    attempt.current = request;
     setStage("opening");
     let stream: MediaStream | undefined;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user" } });
-      if (request !== attempt.current) {
+      if (request !== attempt.current || document.hidden) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
@@ -245,7 +264,7 @@ export function VideoAnswer({
     function failed(message: string) {
       release(recorder);
       setError(message);
-      setStage("intro");
+      setStage(take ? "preview" : "intro");
     }
     recorder.ondataavailable = ({ data }) => parts.push(data);
     recorder.onerror = () => failed("We couldn’t record that take. Try again or skip this question.");
@@ -255,7 +274,6 @@ export function VideoAnswer({
     };
     try {
       recorder.start();
-      setTake(null);
       setSeconds(0);
       setStage("recording");
     } catch {
@@ -263,7 +281,10 @@ export function VideoAnswer({
     }
   }
 
-  const chooseFile = () => picker.current?.click();
+  function chooseFile() {
+    player.current?.pause();
+    picker.current?.click();
+  }
 
   return (
     <div className="space-y-2.5 sm:space-y-3">
@@ -300,7 +321,7 @@ export function VideoAnswer({
       />
       {stage === "intro" && (
         <>
-          {card.prompt_video_url && <PromptVideo src={card.prompt_video_url} />}
+          {card.prompt_video_url && <PromptVideo src={card.prompt_video_url} player={player} />}
           <p className={hint}>{limit} seconds max · MP4 or WebM · {formatBytes(maxBytes)}</p>
           <div className={mimeType ? "grid gap-2 sm:grid-cols-2" : "grid"}>
             {mimeType && (
@@ -357,7 +378,7 @@ export function VideoAnswer({
               </div>
             </>
           ) : (
-            <button type="button" ref={recordButton} className={`${primary} w-full`} onClick={() => camera.current?.stop()}>
+            <button type="button" ref={recordButton} className={`${primary} w-full`} onClick={() => stopRecording(camera.current)}>
               <span aria-hidden="true" className="size-3 rounded-xs bg-white" />
               Stop recording
             </button>
@@ -367,6 +388,7 @@ export function VideoAnswer({
       {stage === "preview" && take && (
         <>
           <video
+            ref={player}
             aria-label="Your recording"
             src={take.url}
             className={frame}
