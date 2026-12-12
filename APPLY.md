@@ -23,7 +23,8 @@ That path returns a **201** application result with an ID and any optional quest
 using a publishable key gets a **202** acknowledgment without the application ID or questions.
 Keep the secret key on the server.
 
-The success screen shows the question after Kit accepts the application. A recruiter can supply the question as text alone or add an introduction.
+Kit offers optional questions after accepting an application with a résumé attached.
+A recruiter can supply the question as text alone or add an introduction.
 Include the full question in the text so candidates can respond without sound. If you host your
 own prompt, use an HTTPS MP4 or WebM URL that a visitor's browser can play directly.
 
@@ -31,6 +32,8 @@ own prompt, use an HTTPS MP4 or WebM URL that a visitor's browser can play direc
   If the browser blocks audio, **Play with sound** restarts it. Visitors who prefer reduced motion
   can press play themselves.
 - **Record video** requests camera and microphone access. **Start recording** starts a take.
+  Switching tabs stops the camera and microphone and pauses playback. The take stays on
+  the device for review when the candidate returns to the tab.
   Candidates can review it, retake it or skip. **Upload video** opens the local file picker
   for MP4 and WebM files. On browsers without recording support, the picker is the primary
   action. **Change file** opens it again and canceling keeps the current draft.
