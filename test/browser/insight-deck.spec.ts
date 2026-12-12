@@ -213,6 +213,31 @@ test.describe("video answers", () => {
     await expect(player).toHaveJSProperty("paused", true);
   }
 
+  async function expectCameraFrames(camera: Locator, after = 0) {
+    // The UI clock can advance while a busy runner is still starting its camera.
+    await expect.poll(() => camera.evaluate((video: HTMLVideoElement) =>
+      video.videoWidth > 0 && video.readyState >= video.HAVE_CURRENT_DATA ? video.currentTime : 0
+    )).toBeGreaterThan(after);
+  }
+
+  async function expectRecordedTake(player: Locator, previous: string | null = null) {
+    // A blob URL can be present before Chromium has decoded even one frame.
+    // Wait for this take's picture and report decoder diagnostics on failure.
+    await expect(player).toHaveAttribute("src", /^blob:/);
+    await expect.poll(() => player.evaluate((video: HTMLVideoElement, previous) => ({
+      source: video.currentSrc === video.src && video.src !== previous,
+      decoded: video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0,
+      error: video.error?.message ?? null,
+    }), previous)).toEqual({ source: true, decoded: true, error: null });
+    await player.evaluate((video: HTMLVideoElement) => video.play());
+    await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0);
+    await player.evaluate((video: HTMLVideoElement) => video.pause());
+    const tracks = await player.evaluate((video: HTMLVideoElement & { captureStream(): MediaStream }) =>
+      video.captureStream().getTracks().map((track) => track.kind).sort());
+    expect(tracks).toEqual(["audio", "video"]);
+    return player.getAttribute("src");
+  }
+
   async function promptClip(page: Page) {
     // Give the native player a short, locally generated prompt.
     return page.evaluate(async () => {
@@ -345,28 +370,28 @@ test.describe("video answers", () => {
     await capture(page, "intro");
 
     await deck.getByRole("button", { name: "Record video" }).click();
+    const preview = deck.getByLabel("Your recording");
+    let previous: string | null = null;
     for (let take = 0; take < 2; take++) {
       if (take) await deck.getByRole("button", { name: "Retake" }).click();
       const camera = deck.getByLabel("Camera preview");
-      await expect.poll(() => camera.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0);
+      await expectCameraFrames(camera);
       const start = deck.getByRole("button", { name: "Start recording" });
       await expect(start).toBeFocused();
       if (!take) await capture(page, "camera");
       await start.press("Enter");
+      const startTime = await camera.evaluate((video: HTMLVideoElement) => video.currentTime);
       await expect(deck.getByText("0:01", { exact: true })).toBeVisible();
       await expect(deck.getByRole("timer")).toContainText("1:30");
+      await expectCameraFrames(camera, startTime + 1);
       if (!take) await capture(page, "recording");
       await deck.getByRole("button", { name: "Stop recording" }).press("Enter");
       await expect(deck.getByRole("heading", { name: "Review your video" })).toBeFocused();
       await expect(deck.getByRole("button", { name: "Skip", exact: true })).toBeInViewport({ ratio: 1 });
-      await expect(deck.getByLabel("Your recording")).toHaveAttribute("src", /^blob:/);
+      previous = await expectRecordedTake(preview, previous);
     }
     expect(await insightRequests(request)).toEqual([]);
     expect(uploads).toHaveLength(0);
-    const preview = deck.getByLabel("Your recording");
-    await preview.evaluate((video: HTMLVideoElement) => video.play());
-    await expect.poll(() => preview.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0);
-    await preview.evaluate((video: HTMLVideoElement) => video.pause());
     await capture(page, "preview");
     await deck.getByRole("button", { name: "Share video" }).click();
     await expect(deck.getByRole("heading", { name: "Video shared" })).toBeFocused();
@@ -405,14 +430,16 @@ test.describe("video answers", () => {
     await expectPauseOnHide(page, deck.getByLabel("Video from the hiring team"));
     await deck.getByRole("button", { name: "Record video" }).click();
     const camera = deck.getByLabel("Camera preview");
+    await expectCameraFrames(camera);
     const stream = await camera.evaluateHandle((video: HTMLVideoElement) => video.srcObject as MediaStream);
     await deck.getByRole("button", { name: "Start recording" }).click();
+    const startTime = await camera.evaluate((video: HTMLVideoElement) => video.currentTime);
     await expect(deck.getByText("0:01", { exact: true })).toBeVisible();
+    await expectCameraFrames(camera, startTime + 1);
     await switchTabs(page, stream);
 
     const preview = deck.getByLabel("Your recording");
-    await expect(preview).toHaveAttribute("src", /^blob:/);
-    const draft = await preview.getAttribute("src");
+    const draft = await expectRecordedTake(preview);
     await expectPauseOnHide(page, preview);
     await deck.getByRole("button", { name: "Retake" }).click();
     const retake = await camera.evaluateHandle((video: HTMLVideoElement) => video.srcObject as MediaStream);
