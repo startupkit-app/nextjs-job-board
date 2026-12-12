@@ -32,7 +32,9 @@ own prompt, use an HTTPS MP4 or WebM URL that a visitor's browser can play direc
   can press play themselves.
 - **Record video** requests camera and microphone access. **Start recording** starts a take.
   Candidates can review it, retake it or skip. **Upload video** opens the local file picker
-  for MP4 and WebM files. The default limits are 90 seconds and 25 MiB.
+  for MP4 and WebM files. On browsers without recording support, the picker is the primary
+  action. **Change file** opens it again and canceling keeps the current draft.
+  The default limits are 90 seconds and 25 MiB.
   Only **Share video** sends a recording. **Change** lets the candidate replace a shared reply
   while questions are open.
 - Serve the site over HTTPS or localhost. If you restrict browser features, allow the camera and

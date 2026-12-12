@@ -15,7 +15,7 @@ import {
 import type { InsightAnswerValue, InsightQuestion } from "@/lib/kit";
 import { INSIGHT_SAVE_FAILED_MESSAGE } from "@/lib/kit-errors";
 import { answerInsight, type DeckInsights, type InsightAnswerState } from "./actions";
-import { shareVideo, VideoAnswer } from "./insight-video";
+import { shareVideo, VideoAnswer, VideoLabel } from "./insight-video";
 import { QuestionInput } from "./insight-question-input";
 
 const companyName = process.env.NEXT_PUBLIC_COMPANY_NAME;
@@ -246,32 +246,38 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
           </>
         )}
 
-        <div className="p-4 sm:p-6">
+        <div className={video ? "px-4 pt-1.5 pb-4 sm:px-6 sm:pt-3 sm:pb-6" : "p-4 sm:p-6"}>
           {notice && <Notice text={notice} />}
-          <h3 ref={headingRef} id={ids.heading} tabIndex={-1} aria-describedby={singleVideo ? undefined : ids.counter} className={headingClass}>
-            {promptIsLabel ? <label htmlFor={ids.input}>{card.prompt}</label> : <span>{card.prompt}</span>}
-          </h3>
           {video ? (
             <VideoAnswer
               card={card}
+              headingId={ids.heading}
+              headingRef={headingRef}
+              counterId={singleVideo ? undefined : ids.counter}
+              hiringTeam={hiringTeam}
               pending={pending}
               progress={progress}
               editing={!!returnTo}
               onShare={(file) => void submit(file, false)}
-              onSkip={singleVideo ? undefined : () => go(show(cards, returnTo ? { kind: returnTo } : openFrom(cards, index + 1)))}
+              onSkip={() => go(show(cards, returnTo ? { kind: returnTo } : openFrom(cards, index + 1)))}
               onStop={!returnTo && index < cards.length - 1 ? () => go(show(cards, DONE)) : undefined}
             />
           ) : (
-            <QuestionInput
-              card={card}
-              draft={draft}
-              ids={ids}
-              onDraft={setDraft}
-              onPick={pick}
-              onPointerDown={(event) => {
-                pressedAt.current = event.timeStamp;
-              }}
-            />
+            <>
+              <h3 ref={headingRef} id={ids.heading} tabIndex={-1} aria-describedby={ids.counter} className={headingClass}>
+                {promptIsLabel ? <label htmlFor={ids.input}>{card.prompt}</label> : <span>{card.prompt}</span>}
+              </h3>
+              <QuestionInput
+                card={card}
+                draft={draft}
+                ids={ids}
+                onDraft={setDraft}
+                onPick={pick}
+                onPointerDown={(event) => {
+                  pressedAt.current = event.timeStamp;
+                }}
+              />
+            </>
           )}
           {error && (
             <p id={ids.error} className="mt-2 text-sm font-medium text-red-700 dark:text-red-400">
@@ -325,6 +331,30 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
           <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Your application is complete as it is.</p>
         </div>
       </section>
+    );
+  } else if (singleVideo) {
+    const shared = savedCount === 1;
+    body = (
+      <div className={`${cardClass} p-4 sm:p-6`}>
+        <VideoLabel />
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-200 pt-2 dark:border-zinc-800">
+          <h3 ref={headingRef} tabIndex={-1} className="flex items-center gap-2 font-semibold outline-none">
+            {shared && <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-emerald-600 text-white">✓</span>}
+            {shared ? "Video shared" : "Video skipped"}
+          </h3>
+          <button
+            type="button"
+            aria-label={shared ? `Change: ${cards[0].prompt}` : "Add video"}
+            className={`${buttonBase} -mr-2 px-2 text-sm text-indigo-700 hover:underline dark:text-indigo-300`}
+            onClick={() => go(show(cards, { kind: "question", index: 0, returnTo: "done" }))}
+          >
+            {shared ? "Change" : "Add video"}
+          </button>
+        </div>
+        <p className="text-sm leading-5 text-zinc-600 dark:text-zinc-400">
+          {shared ? `Only ${hiringTeam} can see it. You can change it until ${deadline}.` : "Your application is complete as it is."}
+        </p>
+      </div>
     );
   } else {
     const review = screen.kind === "review";
@@ -395,22 +425,14 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
   const minutes = estimatedMinutes(cards);
 
   return (
-    <section aria-labelledby={`${uid}-title`} className={singleVideo ? "mt-4" : "mt-10"}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 id={`${uid}-title`} className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-          {singleVideo ? "An optional video question" : "A few quick questions"}
-        </h2>
-        {singleVideo && screen.kind === "question" && (
-          <button type="button" className={ghostButton} disabled={pending} onClick={() => go(show(cards, DONE))}>
-            {screen.returnTo ? "Cancel" : "Skip"}
-          </button>
-        )}
-      </div>
-      {screen.kind === "question" && (
-        <p className={`max-w-prose text-sm text-pretty text-zinc-600 dark:text-zinc-400 ${singleVideo ? "leading-5" : "mt-1 leading-6"}`}>
-          {singleVideo
-            ? `Only ${hiringTeam} sees your video. You can change it until ${deadline}.`
-            : `Optional, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Only ${hiringTeam} sees your answers. You can change them until ${deadline}.`}
+    <section aria-labelledby={`${uid}-title`} className={singleVideo ? "mt-5" : "mt-10"}>
+      <h2 id={`${uid}-title`} className={singleVideo ? "sr-only" : "text-base font-semibold text-zinc-900 dark:text-zinc-100"}>
+        {singleVideo ? "An optional video question" : "A few quick questions"}
+      </h2>
+      {!singleVideo && screen.kind === "question" && (
+        <p className="mt-1 max-w-prose text-sm leading-6 text-pretty text-zinc-600 dark:text-zinc-400">
+          Optional, about {minutes} {minutes === 1 ? "minute" : "minutes"}. Only {hiringTeam} sees your answers.
+          You can change them until {deadline}.
         </p>
       )}
       <p role="status" className="sr-only">
@@ -420,17 +442,19 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
         {failure}
       </p>
 
-      <div className={singleVideo ? "relative mt-2" : "relative mt-4 pb-4"}>
-        <div
-          aria-hidden="true"
-          className={`absolute inset-x-6 top-4 bottom-0 rounded-xl border border-zinc-200 bg-zinc-100 transition-opacity motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900 ${plates >= 2 ? "opacity-100" : "opacity-0"}`}
-        />
-        <div
-          aria-hidden="true"
-          className={`absolute inset-x-3 top-2 bottom-2 rounded-xl border border-zinc-200 bg-zinc-50 transition-opacity motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900 ${plates >= 1 ? "opacity-100" : "opacity-0"}`}
-        />
-        <div className="relative z-10">{body}</div>
-      </div>
+      {singleVideo ? body : (
+        <div className="relative mt-4 pb-4">
+          <div
+            aria-hidden="true"
+            className={`absolute inset-x-6 top-4 bottom-0 rounded-xl border border-zinc-200 bg-zinc-100 transition-opacity motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900 ${plates >= 2 ? "opacity-100" : "opacity-0"}`}
+          />
+          <div
+            aria-hidden="true"
+            className={`absolute inset-x-3 top-2 bottom-2 rounded-xl border border-zinc-200 bg-zinc-50 transition-opacity motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900 ${plates >= 1 ? "opacity-100" : "opacity-0"}`}
+          />
+          <div className="relative z-10">{body}</div>
+        </div>
+      )}
     </section>
   );
 }

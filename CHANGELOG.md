@@ -21,7 +21,8 @@ tagged or released to a registry, so entries are grouped by date instead of vers
 
 - Optional video replies on the application confirmation screen. Candidates see the text
   question and any recruiter introduction, then can record or choose a clip, review, retake, share or skip.
-  Recordings stay on the device until the candidate chooses **Share video**. See
+  Browsers without recording support offer a file picker. Recordings stay on the device
+  until the candidate chooses **Share video**. See
   [Video answers](APPLY.md#video-answers) for hosting requirements and the upload contract.
 - Applications carry optional submission context (`application.client`) and the campaign that
   brought the applicant (`application.utm`), so Kit sees the applicant rather than the server. The

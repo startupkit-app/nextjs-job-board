@@ -10,11 +10,36 @@ import { VIDEO_CONSTRAINTS } from "@/lib/upload-rules";
 import { answerInsight, type InsightAnswerState } from "./actions";
 
 const button =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-wait disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-wait disabled:opacity-60";
 const primary = `${button} bg-indigo-600 text-white hover:bg-indigo-700`;
 const secondary = `${button} border border-zinc-400 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800`;
-const frame = "w-full max-h-[min(46svh,24rem)] rounded-lg bg-zinc-950 object-contain";
-const hint = "text-center text-sm leading-5 text-zinc-600 dark:text-zinc-400";
+const frame = "w-full max-h-[min(34svh,20rem)] rounded-lg bg-zinc-950 object-contain";
+const hint = "text-center text-[0.8125rem] leading-5 text-pretty text-zinc-600 dark:text-zinc-400";
+
+function CameraIcon() {
+  return (
+    <svg aria-hidden="true" className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="2" y="5" width="14" height="14" rx="3" />
+      <path d="M16 10l6-4v12l-6-4" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg aria-hidden="true" className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M12 16V3m-6 6 6-6 6 6M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function VideoLabel() {
+  return <span className="flex items-center gap-2 text-sm font-semibold"><CameraIcon /> Optional video</span>;
+}
+
+function clockTime(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
 
 export async function shareVideo(
   applicationId: string,
@@ -73,7 +98,7 @@ function PromptVideo({ src }: { src: string }) {
       <video
         ref={ref}
         aria-label="Video from the hiring team"
-        className={`${frame} max-sm:max-h-56`}
+        className={frame}
         src={src}
         controls
         playsInline
@@ -84,7 +109,7 @@ function PromptVideo({ src }: { src: string }) {
       {offerSound && (
         <button
           type="button"
-          className={`${button} absolute top-2 left-1/2 -translate-x-1/2 bg-black/80 whitespace-nowrap text-white`}
+          className={`${button} absolute top-2 left-2 bg-black/75 px-3 text-white focus-visible:outline-white`}
           onClick={() => {
             const video = ref.current!;
             video.currentTime = 0;
@@ -92,6 +117,9 @@ function PromptVideo({ src }: { src: string }) {
             void video.play().catch(() => {});
           }}
         >
+          <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
           Play with sound
         </button>
       )}
@@ -107,24 +135,32 @@ function release(recorder: MediaRecorder) {
 }
 
 export function VideoAnswer({
-  card, pending, progress, editing, onShare, onSkip, onStop,
+  card, headingId, headingRef, counterId, hiringTeam, pending, progress, editing, onShare, onSkip, onStop,
 }: {
   card: InsightQuestion;
+  headingId: string;
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+  counterId?: string;
+  hiringTeam: string;
   pending: boolean;
   progress: number;
   editing: boolean;
   onShare: (file: File) => void;
-  onSkip?: () => void;
+  onSkip: () => void;
   onStop?: () => void;
 }) {
   const limit = card.max_duration_seconds ?? 90;
   const maxBytes = card.max_bytes ?? VIDEO_CONSTRAINTS.max_byte_size;
+  const mimeType = typeof window !== "undefined" && typeof navigator.mediaDevices?.getUserMedia === "function"
+    ? VIDEO_CONSTRAINTS.content_types.find((type) => window.MediaRecorder?.isTypeSupported?.(type))
+    : undefined;
   const [stage, setStage] = useState<"intro" | "opening" | "ready" | "recording" | "preview">("intro");
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState("");
   const [take, setTake] = useState<{ file: File; url: string; recorded: boolean } | null>(null);
   const [playable, setPlayable] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const recordButton = useRef<HTMLButtonElement>(null);
   const camera = useRef<MediaRecorder | null>(null);
   const attempt = useRef(0);
 
@@ -148,6 +184,13 @@ export function VideoAnswer({
     if (take) URL.revokeObjectURL(take.url);
   }, [take]);
 
+  // Each camera step replaces the button that had focus. A new file also needs
+  // to announce the review step, even when replacing a previous draft.
+  useEffect(() => {
+    if (stage === "preview") headingRef.current?.focus();
+    else if (stage !== "intro" || attempt.current) recordButton.current?.focus();
+  }, [stage, take, headingRef]);
+
   useEffect(() => {
     if (stage !== "recording") return;
     const start = performance.now();
@@ -160,12 +203,8 @@ export function VideoAnswer({
   }, [stage, limit]);
 
   async function openCamera() {
+    if (!mimeType) return;
     setError("");
-    const mimeType = VIDEO_CONSTRAINTS.content_types.find((type) => window.MediaRecorder?.isTypeSupported(type));
-    if (!mimeType || !navigator.mediaDevices?.getUserMedia) {
-      setError("This browser can’t record video. You can skip this question.");
-      return;
-    }
     const request = ++attempt.current;
     setStage("opening");
     let stream: MediaStream | undefined;
@@ -176,13 +215,12 @@ export function VideoAnswer({
         return;
       }
       camera.current = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1_500_000, audioBitsPerSecond: 96_000 });
-      setTake(null);
       setStage("ready");
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
       if (request !== attempt.current) return;
       setStage(take ? "preview" : "intro");
-      setError("Allow camera and microphone access to record, or skip this question.");
+      setError("Allow camera and microphone access to record, choose a file or skip this question.");
     }
   }
 
@@ -217,6 +255,7 @@ export function VideoAnswer({
     };
     try {
       recorder.start();
+      setTake(null);
       setSeconds(0);
       setStage("recording");
     } catch {
@@ -224,14 +263,30 @@ export function VideoAnswer({
     }
   }
 
-  const skip = onSkip && (
-    <button type="button" className={stage === "preview" ? secondary : button} disabled={pending} onClick={onSkip}>
-      {editing ? "Cancel" : "Skip"}
-    </button>
-  );
+  const chooseFile = () => picker.current?.click();
 
   return (
-    <div className="mt-3 space-y-2 sm:mt-4 sm:space-y-3">
+    <div className="space-y-2.5 sm:space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <VideoLabel />
+        <button
+          type="button"
+          className={`${button} -mr-2 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800`}
+          disabled={pending}
+          onClick={onSkip}
+        >
+          {editing ? "Cancel" : "Skip"}
+        </button>
+      </div>
+      <h3
+        ref={headingRef}
+        id={headingId}
+        tabIndex={-1}
+        aria-describedby={counterId}
+        className="pb-1 text-[1.375rem] leading-tight font-bold tracking-tight text-balance [overflow-wrap:anywhere] outline-none sm:text-2xl"
+      >
+        {stage === "preview" ? "Review your video" : card.prompt}
+      </h3>
       <input
         ref={picker}
         type="file"
@@ -246,20 +301,15 @@ export function VideoAnswer({
       {stage === "intro" && (
         <>
           {card.prompt_video_url && <PromptVideo src={card.prompt_video_url} />}
-          <p className={hint}>Up to {limit} seconds · MP4 or WebM · {formatBytes(maxBytes)} max</p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <button type="button" className={primary} onClick={openCamera}>
-              <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="2" y="5" width="14" height="14" rx="3" />
-                <path d="M16 10l6-4v12l-6-4" strokeLinejoin="round" />
-              </svg>
-              Record video
-            </button>
-            <button type="button" className={secondary} onClick={() => picker.current?.click()}>
-              <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 16V3m-6 6 6-6 6 6M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              Upload video
+          <p className={hint}>{limit} seconds max · MP4 or WebM · {formatBytes(maxBytes)}</p>
+          <div className={mimeType ? "grid gap-2 sm:grid-cols-2" : "grid"}>
+            {mimeType && (
+              <button type="button" ref={recordButton} className={primary} onClick={openCamera}>
+                <CameraIcon /> Record video
+              </button>
+            )}
+            <button type="button" className={mimeType ? secondary : primary} onClick={chooseFile}>
+              <UploadIcon /> Upload video
             </button>
           </div>
           <p className={`${hint} flex items-center justify-center gap-1.5`}>
@@ -274,30 +324,42 @@ export function VideoAnswer({
       {stage === "opening" && <p role="status" className={hint}>Waiting for camera and microphone access…</p>}
       {(stage === "ready" || stage === "recording") && (
         <>
-          <video
-            aria-label="Camera preview"
-            ref={(video) => {
-              if (video && !video.srcObject) video.srcObject = camera.current!.stream;
-            }}
-            className={`${frame} -scale-x-100`}
-            autoPlay
-            playsInline
-            muted
-          />
+          <div className="relative">
+            <video
+              aria-label="Camera preview"
+              ref={(video) => {
+                if (video && !video.srcObject) video.srcObject = camera.current!.stream;
+              }}
+              className={`${frame} -scale-x-100`}
+              autoPlay
+              playsInline
+              muted
+            />
+            {stage === "recording" && (
+              <div role="timer" className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1 text-sm font-medium text-white tabular-nums">
+                <span aria-hidden="true" className="size-2.5 rounded-full bg-red-500" />
+                <span>{clockTime(seconds)}</span> / {clockTime(limit)}
+              </div>
+            )}
+          </div>
           {stage === "ready" ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <button type="button" className={primary} onClick={record}>Start recording</button>
-              <button type="button" className={secondary} onClick={() => {
-                if (camera.current) release(camera.current);
-                setStage("intro");
-              }}>Back</button>
-            </div>
+            <>
+              <p className={hint}>Camera and mic ready · {limit} seconds max</p>
+              <div className="grid grid-cols-[1fr_auto] gap-2">
+                <button type="button" ref={recordButton} className={primary} onClick={record}>
+                  <span aria-hidden="true" className="size-3 rounded-full bg-white" />
+                  Start recording
+                </button>
+                <button type="button" className={`${secondary} px-4`} onClick={() => {
+                  if (camera.current) release(camera.current);
+                  setStage(take ? "preview" : "intro");
+                }}>Back</button>
+              </div>
+            </>
           ) : (
-            <button type="button" className={`${button} w-full bg-red-700 text-white`} onClick={() => camera.current?.stop()}>
+            <button type="button" ref={recordButton} className={`${primary} w-full`} onClick={() => camera.current?.stop()}>
+              <span aria-hidden="true" className="size-3 rounded-xs bg-white" />
               Stop recording
-              <span role="timer" className="font-medium tabular-nums">
-                {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-              </span>
             </button>
           )}
         </>
@@ -310,6 +372,7 @@ export function VideoAnswer({
             className={frame}
             controls
             playsInline
+            preload="auto"
             onLoadedMetadata={({ currentTarget: video }) => {
               if (Number.isFinite(video.duration) && video.duration > limit + 0.5) {
                 setError(`Choose a video up to ${limit} seconds long.`);
@@ -325,40 +388,42 @@ export function VideoAnswer({
             }}
           />
           <p className={hint} role="status">
-            {pending ? `Sharing video… ${progress}%` : "Only you can see this video until you share it."}
+            {pending ? `Sharing video… ${progress}%` : `Private until you share with ${hiringTeam}.`}
           </p>
           <button type="button" className={`${primary} w-full`} disabled={pending || !playable} onClick={() => onShare(take.file)}>
             Share video
           </button>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid auto-cols-fr grid-flow-col gap-2 max-[22rem]:[&_svg]:hidden">
             <button
               type="button"
               className={secondary}
               disabled={pending}
-              onClick={take.recorded ? openCamera : () => picker.current?.click()}
+              onClick={take.recorded ? openCamera : chooseFile}
             >
-              {take.recorded ? "Retake" : "Change file"}
+              {take.recorded ? (
+                <>
+                  <svg aria-hidden="true" className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M3 5v6h6M3 11a9 9 0 1 1 2.5 7" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  Retake
+                </>
+              ) : <><UploadIcon /> Change file</>}
             </button>
-            {skip ?? (
+            {mimeType && (
               <button
                 type="button"
                 className={secondary}
                 disabled={pending}
-                onClick={take.recorded ? () => picker.current?.click() : openCamera}
+                onClick={take.recorded ? chooseFile : openCamera}
               >
-                {take.recorded ? "Upload video" : "Record video"}
+                {take.recorded ? <><UploadIcon /> Upload video</> : <><CameraIcon /> Record video</>}
               </button>
             )}
           </div>
         </>
       )}
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
-      {((stage !== "preview" && skip) || onStop) && (
-        <div className="flex items-center justify-center gap-2">
-          {onStop && <button type="button" className={button} disabled={pending} onClick={onStop}>Stop here</button>}
-          {stage !== "preview" && skip}
-        </div>
-      )}
+      {onStop && <button type="button" className={button} disabled={pending} onClick={onStop}>Stop here</button>}
     </div>
   );
 }

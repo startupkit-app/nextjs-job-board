@@ -199,10 +199,31 @@ test.describe("video answers", () => {
     const directory = process.env.KIT_CAPTURE_VIDEO;
     if (!directory || prefix) return;
     await page.screenshot({ path: `${directory}/mobile-${step}.png`, fullPage: true, animations: "disabled" });
-    await page.setViewportSize({ width: 1440, height: 1080 });
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.screenshot({ path: `${directory}/desktop-${step}.png`, fullPage: true, animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
   }
+
+  test("a browser without camera support can preview a file and skip without sharing", async ({ page, request }) => {
+    const clip = Buffer.from(await promptClip(page));
+    await page.addInitScript(() => Object.defineProperty(navigator, "mediaDevices", { value: undefined }));
+    await page.route(videoQuestion.prompt_video_url, (route) =>
+      route.fulfill({ contentType: "video/webm", body: clip })
+    );
+    const deck = await apply(page, "video@example.test");
+    const upload = deck.getByRole("button", { name: "Upload video" });
+    await expect(upload).toBeInViewport({ ratio: 1 });
+    await expect(deck.getByRole("button", { name: "Record video" })).toHaveCount(0);
+    await capture(page, "file-only");
+    const chooser = page.waitForEvent("filechooser");
+    await upload.press("Enter");
+    await (await chooser).setFiles({ name: "take.webm", mimeType: "video/webm", buffer: clip });
+    await expect(deck.getByRole("button", { name: "Change file" })).toBeVisible();
+    await expect(deck.getByRole("button", { name: "Share video" })).toBeEnabled();
+    await deck.getByRole("button", { name: "Skip", exact: true }).press("Enter");
+    await expect(deck.getByRole("heading", { name: "Video skipped" })).toBeFocused();
+    expect(await insightRequests(request)).toEqual([]);
+  });
 
   test("candidates can replay with sound and share a file after watching it locally", async ({ page, request }) => {
     const clip = Buffer.from(await promptClip(page));
@@ -229,17 +250,40 @@ test.describe("video answers", () => {
     const deck = await apply(page, "video@example.test");
     const intro = deck.getByLabel("Video from the hiring team");
     await intro.scrollIntoViewIfNeeded();
+    await expect(deck.getByRole("button", { name: "Play with sound" })).toBeVisible();
+    await capture(page, "muted");
     await deck.getByRole("button", { name: "Play with sound" }).click();
     await expect(intro).toHaveJSProperty("muted", false);
     const chooser = page.waitForEvent("filechooser");
     await deck.getByRole("button", { name: "Upload video" }).click();
     await (await chooser).setFiles({ name: "personal-file.webm", mimeType: "video/webm", buffer: clip });
-    await expect(deck.getByLabel("Your recording")).toHaveAttribute("src", /^blob:/);
+    const preview = deck.getByLabel("Your recording");
+    const review = deck.getByRole("heading", { name: "Review your video" });
+    await expect(review).toBeFocused();
+    await expect(preview).toHaveAttribute("src", /^blob:/);
+    const original = await preview.getAttribute("src");
+    const replace = deck.getByRole("button", { name: "Change file" });
+    const cancelPicker = page.waitForEvent("filechooser");
+    await replace.press("Enter");
+    await (await cancelPicker).setFiles([]);
+    await expect(preview).toHaveAttribute("src", original!);
+    await deck.getByRole("button", { name: "Record video" }).press("Enter");
+    await deck.getByRole("button", { name: "Back", exact: true }).press("Enter");
+    await expect(preview).toHaveAttribute("src", original!);
+    const replacement = Buffer.from(await promptClip(page));
+    const chooseAgain = page.waitForEvent("filechooser");
+    await replace.press("Enter");
+    await (await chooseAgain).setFiles({ name: "take-2.webm", mimeType: "video/webm", buffer: replacement });
+    await expect(review).toBeFocused();
+    await expect(preview).not.toHaveAttribute("src", original!);
+    await preview.evaluate((video: HTMLVideoElement) => video.play());
+    await expect(deck.getByRole("button", { name: "Share video" })).toBeEnabled();
+    await capture(page, "file-preview");
     expect(await insightRequests(request)).toEqual([]);
     expect(shared).toBeNull();
     await deck.getByRole("button", { name: "Share video" }).click();
-    await expect(deck.getByText("Video shared", { exact: true })).toBeVisible();
-    expect(shared).toEqual(clip);
+    await expect(deck.getByRole("heading", { name: "Video shared" })).toBeFocused();
+    expect(shared).toEqual(replacement);
     expect(await insightRequests(request)).toHaveLength(2);
   });
 
@@ -255,13 +299,14 @@ test.describe("video answers", () => {
       await route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*" } });
     });
     const deck = await apply(page, "video@example.test");
+    await expect(page.getByRole("heading", { level: 1, name: "Application submitted" })).toBeFocused();
+    await expect(page.getByText("Platform Engineer", { exact: true })).toBeVisible();
     await expect(deck.getByRole("heading", { name: videoQuestion.prompt })).toBeVisible();
     await expect(deck.getByLabel("Video from the hiring team")).toHaveAttribute("src", videoQuestion.prompt_video_url);
     await expect(deck.getByText(/90 seconds/)).toBeVisible();
     const intro = deck.getByLabel("Video from the hiring team");
     await intro.scrollIntoViewIfNeeded();
     await expect.poll(() => intro.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0);
-    await page.evaluate(() => window.scrollTo(0, 0));
     for (const name of ["Record video", "Upload video", "Skip"]) {
       await expect(deck.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
     }
@@ -272,17 +317,28 @@ test.describe("video answers", () => {
       if (take) await deck.getByRole("button", { name: "Retake" }).click();
       const camera = deck.getByLabel("Camera preview");
       await expect.poll(() => camera.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0);
-      await deck.getByRole("button", { name: "Start recording" }).click();
+      const start = deck.getByRole("button", { name: "Start recording" });
+      await expect(start).toBeFocused();
+      if (!take) await capture(page, "camera");
+      await start.press("Enter");
       await expect(deck.getByText("0:01", { exact: true })).toBeVisible();
-      await deck.getByRole("button", { name: "Stop recording" }).click();
+      await expect(deck.getByRole("timer")).toContainText("1:30");
+      if (!take) await capture(page, "recording");
+      await deck.getByRole("button", { name: "Stop recording" }).press("Enter");
+      await expect(deck.getByRole("heading", { name: "Review your video" })).toBeFocused();
+      await expect(deck.getByRole("button", { name: "Skip", exact: true })).toBeInViewport({ ratio: 1 });
       await expect(deck.getByLabel("Your recording")).toHaveAttribute("src", /^blob:/);
     }
     expect(await insightRequests(request)).toEqual([]);
     expect(uploads).toHaveLength(0);
+    const preview = deck.getByLabel("Your recording");
+    await preview.evaluate((video: HTMLVideoElement) => video.play());
+    await expect.poll(() => preview.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0);
+    await preview.evaluate((video: HTMLVideoElement) => video.pause());
     await capture(page, "preview");
     await deck.getByRole("button", { name: "Share video" }).click();
-    await expect(deck.getByText("Video shared", { exact: true })).toBeVisible();
-    await capture(page, "review");
+    await expect(deck.getByRole("heading", { name: "Video shared" })).toBeFocused();
+    await capture(page, "saved");
     expect(uploads).toHaveLength(1);
     expect(uploads[0].length).toBeGreaterThan(1_000);
     expect(await insightRequests(request)).toEqual([
@@ -302,7 +358,7 @@ test.describe("video answers", () => {
     ]);
     await deck.getByRole("button", { name: `Change: ${videoQuestion.prompt}` }).click();
     await deck.getByRole("button", { name: "Cancel" }).click();
-    await expect(deck.getByText("Video shared", { exact: true })).toBeVisible();
+    await expect(deck.getByRole("heading", { name: "Video shared" })).toBeFocused();
     expect(await insightRequests(request)).toHaveLength(2);
   });
 
@@ -313,7 +369,12 @@ test.describe("video answers", () => {
     const stream = await camera.evaluateHandle((video: HTMLVideoElement) => video.srcObject as MediaStream);
     await deck.getByRole("button", { name: "Skip", exact: true }).click();
     await expect(deck.getByText("Your application is complete as it is.")).toBeVisible();
+    await capture(page, "skipped");
     await expect.poll(() => stream.evaluate((s) => s.getTracks().map((t) => t.readyState))).toEqual(["ended", "ended"]);
+    await deck.getByRole("button", { name: "Add video" }).press("Enter");
+    await expect(deck.getByRole("heading", { name: videoQuestion.prompt })).toBeFocused();
+    await deck.getByRole("button", { name: "Cancel" }).press("Enter");
+    await expect(deck.getByRole("heading", { name: "Video skipped" })).toBeFocused();
     expect(await insightRequests(request)).toEqual([]);
   });
 });
