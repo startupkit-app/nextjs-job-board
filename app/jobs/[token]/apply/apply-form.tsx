@@ -677,7 +677,7 @@ function SuccessPanel({
   if (insights) {
     return (
       <div>
-        <SuccessStatus jobTitle={jobTitle} applicationId={applicationId} />
+        <SuccessStatus jobTitle={jobTitle} applicationId={applicationId} compact={insights.questions.some((card) => card.type === "video")} />
         <InsightDeck applicationId={applicationId} insights={insights} />
         <JobLink
           href="/"
@@ -702,6 +702,7 @@ function SuccessPanel({
 }
 
 function SuccessStatus({
+  compact,
   jobTitle,
   applicationId,
   children,
@@ -709,7 +710,23 @@ function SuccessStatus({
   jobTitle: string;
   applicationId: string;
   children?: React.ReactNode;
+  compact?: boolean;
 }) {
+  if (compact) {
+    return (
+      <div role="status" className="flex items-start gap-3">
+        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-emerald-600 text-white">
+          ✓
+        </span>
+        <div>
+          <h2 className="font-semibold leading-8 text-emerald-800 dark:text-emerald-300">Application submitted</h2>
+          <p className="text-sm leading-5 text-zinc-600 dark:text-zinc-400">
+            We’ve emailed you a confirmation. <span className="whitespace-nowrap">Reference: <code>{applicationId}</code></span>
+          </p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       role="status"

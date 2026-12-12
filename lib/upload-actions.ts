@@ -1,14 +1,16 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { clientIp } from "./client-ip";
 import { describeContentTypes, formatBytes } from "./format";
 import { fetchJob } from "./jobs";
-import { kit, KitApiError, type UploadMeta } from "./kit";
+import { insightCookie, verifyInsightToken } from "./insight-cookie";
+import { createInsightVideoUpload, kit, KitApiError, type UploadMeta } from "./kit";
 import { RATE_LIMITED_MESSAGE } from "./kit-errors";
 import { fetchTalentPool } from "./talent-pool";
 import { createThrottle } from "./throttle";
 import {
+  VIDEO_CONSTRAINTS,
   constraintRefusal,
   jobUploadConstraints,
   metadataRefusal,
@@ -18,7 +20,7 @@ import {
 
 export type PresignResult =
   | { ok: true; signedId: string; url: string; headers: Record<string, string> }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: string };
 
 // Kit allows 30 presigns per IP per hour, and every visitor shares this server's IP.
 const UPLOADS_PER_CLIENT_PER_HOUR = 10;
@@ -48,7 +50,7 @@ export async function createFileUpload(target: UploadTarget, meta: UploadMeta): 
 
   try {
     const slot = await uploadSlot(target);
-    if ("error" in slot) return { ok: false, error: slot.error };
+    if ("error" in slot) return { ok: false, ...slot };
 
     const refusal = constraintRefusal(meta, slot.constraints);
     if (refusal === "content_type") {
@@ -62,21 +64,35 @@ export async function createFileUpload(target: UploadTarget, meta: UploadMeta): 
     }
 
     const { filename, byte_size, checksum, content_type } = meta;
-    const { signed_id, direct_upload } = await kit.createUpload({ filename, byte_size, checksum, content_type });
+    const blob = { filename, byte_size, checksum, content_type };
+    const { signed_id, direct_upload } = slot.video
+      ? await createInsightVideoUpload({ ...slot.video, blob })
+      : await kit.createUpload(blob);
     return { ok: true, signedId: signed_id, url: direct_upload.url, headers: direct_upload.headers };
   } catch (error) {
     if (error instanceof KitApiError) {
       if (error.status === 429) {
         return { ok: false, error: RATE_LIMITED_MESSAGE };
       }
-      return { ok: false, error: error.message };
+      return { ok: false, error: error.message, code: error.code };
     }
     console.error("Direct upload presign failed:", error);
     return { ok: false, error: "Couldn't prepare the upload. Please try again." };
   }
 }
 
-async function uploadSlot(target: UploadTarget): Promise<{ constraints: UploadConstraints } | { error: string }> {
+type UploadSlot = { constraints: UploadConstraints; video?: { token: string; id: string } };
+
+async function uploadSlot(target: UploadTarget): Promise<UploadSlot | { error: string; code?: string }> {
+  if (target?.kind === "insight_video") {
+    const { applicationId, id } = target;
+    if (typeof applicationId !== "string" || typeof id !== "string" || !id) return { error: NOT_ON_FORM_MESSAGE };
+    const token = verifyInsightToken(applicationId, (await cookies()).get(insightCookie(applicationId))?.value);
+    if (!token) return { error: "These questions are closed.", code: "insights_closed" };
+    // Only Kit knows whether this question is still open on this application.
+    return { constraints: VIDEO_CONSTRAINTS, video: { token, id } };
+  }
+
   if (target?.kind === "talent_pool") {
     const form = await fetchTalentPool();
     if (!form) return { error: "This talent pool is no longer available." };

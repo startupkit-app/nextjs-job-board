@@ -21,3 +21,8 @@ export function verifyInsightToken(applicationId: string, value: string | undefi
 function mac(secret: string, applicationId: string, token: string): string {
   return createHmac("sha256", secret).update(`${applicationId}.${token}`).digest("base64url");
 }
+
+// Per application, so a second apply to the same job in this browser can't redirect the first deck.
+export function insightCookie(applicationId: string): string {
+  return `kit_insights_${encodeURIComponent(applicationId)}`;
+}

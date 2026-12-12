@@ -15,3 +15,43 @@ Every `client` value is optional. If Kit rejects one, for example a time zone ne
 - **Spam protection.** A hidden honeypot field stops automated submissions before they reach Kit. Each running instance also allows 12 attempts per 10 minutes from one address, or one IPv6 /64, when the address is known. For a shared limit across instances, configure your ingress or host firewall. Configure Cloudflare Turnstile for the job portal in Kit and use its matching site key on this form. Kit verifies the forwarded token.
 
 To verify an integration, submit a synthetic application and inspect the request sent to Kit. Confirm that the optional `client` values are available through your ingress, the apply URL has no private query data and the UTM values arrive under `application.utm`. If you host behind a proxy, also verify the IP through that deployment's normal path, and that a request with a made-up `x-forwarded-for` header does not change it.
+
+## Video answers
+
+Enable a video question for a job in Kit. The template uses a secret key in its Server Action.
+That path returns a **201** application result with an ID and any optional questions. A browser
+using a publishable key gets a **202** acknowledgment without the application ID or questions.
+Keep the secret key on the server.
+
+The success screen shows the question after Kit accepts the application. A recruiter can supply the question as text alone or add an introduction.
+Include the full question in the text so candidates can respond without sound. If you host your
+own prompt, use an HTTPS MP4 or WebM URL that a visitor's browser can play directly.
+
+- The card shows the text and tries to play the introduction with sound when it comes into view.
+  If the browser blocks audio, **Play with sound** restarts it. Visitors who prefer reduced motion
+  can press play themselves.
+- **Record video** requests camera and microphone access. **Start recording** starts a take.
+  Candidates can review it, retake it or skip. **Upload video** opens the local file picker
+  for MP4 and WebM files. The default limits are 90 seconds and 25 MiB.
+  Only **Share video** sends a recording. **Change** lets the candidate replace a shared reply
+  while questions are open.
+- Serve the site over HTTPS or localhost. If you restrict browser features, allow the camera and
+  microphone on your site. If you use a Content Security Policy, allow the approved prompt hosts
+  and `blob:` under `media-src`, plus the upload destination under `connect-src`. The browser
+  contacts the prompt host directly. Use a host your organization approves.
+
+### Adapting the flow
+
+1. Read the `video` card's `prompt`, optional `prompt_video_url`, `max_duration_seconds` and
+   `max_bytes` from `kit.apply(...).insights.questions`. The application-specific answer token
+   stays in the signed httpOnly cookie used by the rest of the deck.
+2. On share, compute the base64 MD5 checksum of the recording in the browser. Pass the application
+   ID, question ID and file metadata to `createFileUpload` with `kind: "insight_video"`. Use
+   `video/webm` or `video/mp4` without codec parameters. The Server Action verifies the cookie
+   and calls `createInsightVideoUpload({ token, id, blob })`.
+3. PUT the recording directly to the returned URL with the supplied headers. After that succeeds,
+   call the existing `answerInsight(applicationId, id, signedId)` Server Action. A shared reply is
+   represented by `true` in the review list. Keep the upload URL and signed ID out of that list.
+
+Run `npm run test:browser` to exercise playback, recording, retakes, sharing and skipping at
+both `/` and `/careers`. The tests use a synthetic Chromium camera and a local Kit fixture.

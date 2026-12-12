@@ -15,6 +15,7 @@ import {
 import type { InsightAnswerValue, InsightQuestion } from "@/lib/kit";
 import { INSIGHT_SAVE_FAILED_MESSAGE } from "@/lib/kit-errors";
 import { answerInsight, type DeckInsights, type InsightAnswerState } from "./actions";
+import { shareVideo, VideoAnswer } from "./insight-video";
 import { QuestionInput } from "./insight-question-input";
 
 const companyName = process.env.NEXT_PUBLIC_COMPANY_NAME;
@@ -62,6 +63,7 @@ const headingClass =
 export function InsightDeck({ applicationId, insights }: { applicationId: string; insights: DeckInsights }) {
   const uid = useId();
   const [deck, setDeck] = useState(() => show(insights.questions, openFrom(insights.questions, 0)));
+  const [progress, setProgress] = useState(0);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");
   const [announcement, setAnnouncement] = useState("");
@@ -73,6 +75,7 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
 
   const { cards, screen, draft, error, notice } = deck;
   const savedCount = cards.filter(isAnswered).length;
+  const singleVideo = cards.length === 1 && cards[0].type === "video";
   const deadline = formatDate(insights.expires_at);
 
   useEffect(() => {
@@ -98,11 +101,11 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
     if (message) announce(message);
   }
 
-  async function submit(current: InsightDraft, stop: boolean) {
+  async function submit(current: InsightDraft | File, stop: boolean) {
     if (inFlight.current || screen.kind !== "question") return;
     const { index, returnTo } = screen;
     const card = cards[index];
-    const value = answerFor(card, current);
+    const value = current instanceof File ? current : answerFor(card, current);
     const leave = (onward: Screen): Screen => (stop ? DONE : returnTo ? { kind: returnTo } : onward);
 
     if (value === null) {
@@ -112,10 +115,13 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
 
     inFlight.current = true;
     setPending(true);
+    setProgress(0);
     setFailure("");
     let result: InsightAnswerState;
     try {
-      result = await answerInsight(applicationId, card.id, value);
+      result = value instanceof File
+        ? await shareVideo(applicationId, card.id, value, setProgress)
+        : await answerInsight(applicationId, card.id, value);
     } catch {
       result = { status: "failed", message: INSIGHT_SAVE_FAILED_MESSAGE };
     }
@@ -180,7 +186,8 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
       hint: `${uid}-hint`,
       error: error ? `${uid}-error` : undefined,
     };
-    const promptIsLabel = !CHOICE_TYPES.has(card.type) && tagSuggestions(card).length === 0;
+    const video = card.type === "video";
+    const promptIsLabel = !video && !CHOICE_TYPES.has(card.type) && tagSuggestions(card).length === 0;
 
     body = (
       <form
@@ -189,7 +196,7 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
         aria-labelledby={ids.heading}
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(draft, false);
+          if (!video) void submit(draft, false);
         }}
         onKeyDown={(event) => {
           // Browsers submit on Enter in a checkbox, which would save the tags ticked so far.
@@ -199,57 +206,73 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
         }}
         className={cardClass}
       >
-        <div className="flex min-h-11 items-center gap-1 rounded-t-xl bg-zinc-50 px-2 sm:px-3 dark:bg-zinc-800/50">
-          {returnTo ? (
-            <span id={ids.counter} className="flex-1 px-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-              Changing your answer
-            </span>
-          ) : (
-            <>
-              {index > 0 && (
-                <button
-                  type="button"
-                  aria-label="Previous question"
-                  disabled={pending}
-                  onClick={() => go(show(cards, { kind: "question", index: index - 1 }))}
-                  className={`${compactButton} text-sm`}
-                >
-                  <span aria-hidden="true">←</span>
-                </button>
+        {!singleVideo && (
+          <>
+            <div className="flex min-h-11 items-center gap-1 rounded-t-xl bg-zinc-50 px-2 sm:px-3 dark:bg-zinc-800/50">
+              {returnTo ? (
+                <span id={ids.counter} className="flex-1 px-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                  Changing your answer
+                </span>
+              ) : (
+                <>
+                  {index > 0 && (
+                    <button
+                      type="button"
+                      aria-label="Previous question"
+                      disabled={pending}
+                      onClick={() => go(show(cards, { kind: "question", index: index - 1 }))}
+                      className={`${compactButton} text-sm`}
+                    >
+                      <span aria-hidden="true">←</span>
+                    </button>
+                  )}
+                  <span id={ids.counter} className="flex-1 px-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    Question {index + 1} of {cards.length}
+                  </span>
+                  {savedCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => go(show(cards, { kind: "review" }))}
+                      className={`${compactButton} text-xs`}
+                    >
+                      {savedCount} saved · Review
+                    </button>
+                  )}
+                </>
               )}
-              <span id={ids.counter} className="flex-1 px-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                Question {index + 1} of {cards.length}
-              </span>
-              {savedCount > 0 && (
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => go(show(cards, { kind: "review" }))}
-                  className={`${compactButton} text-xs`}
-                >
-                  {savedCount} saved · Review
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        <Meter cards={cards} current={index} />
+            </div>
+            <Meter cards={cards} current={index} />
+          </>
+        )}
 
         <div className="p-4 sm:p-6">
           {notice && <Notice text={notice} />}
-          <h3 ref={headingRef} id={ids.heading} tabIndex={-1} aria-describedby={ids.counter} className={headingClass}>
+          <h3 ref={headingRef} id={ids.heading} tabIndex={-1} aria-describedby={singleVideo ? undefined : ids.counter} className={headingClass}>
             {promptIsLabel ? <label htmlFor={ids.input}>{card.prompt}</label> : <span>{card.prompt}</span>}
           </h3>
-          <QuestionInput
-            card={card}
-            draft={draft}
-            ids={ids}
-            onDraft={setDraft}
-            onPick={pick}
-            onPointerDown={(event) => {
-              pressedAt.current = event.timeStamp;
-            }}
-          />
+          {video ? (
+            <VideoAnswer
+              card={card}
+              pending={pending}
+              progress={progress}
+              editing={!!returnTo}
+              onShare={(file) => void submit(file, false)}
+              onSkip={singleVideo ? undefined : () => go(show(cards, returnTo ? { kind: returnTo } : openFrom(cards, index + 1)))}
+              onStop={!returnTo && index < cards.length - 1 ? () => go(show(cards, DONE)) : undefined}
+            />
+          ) : (
+            <QuestionInput
+              card={card}
+              draft={draft}
+              ids={ids}
+              onDraft={setDraft}
+              onPick={pick}
+              onPointerDown={(event) => {
+                pressedAt.current = event.timeStamp;
+              }}
+            />
+          )}
           {error && (
             <p id={ids.error} className="mt-2 text-sm font-medium text-red-700 dark:text-red-400">
               {error}
@@ -257,37 +280,39 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
           )}
         </div>
 
-        <div className="flex items-center gap-2 rounded-b-xl border-t border-zinc-200 bg-white px-3 py-2 sm:px-4 sm:py-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-zinc-800 dark:bg-zinc-900">
-          {returnTo ? (
-            <>
-              <button type="button" disabled={pending} onClick={() => go(show(cards, { kind: returnTo }))} className={ghostButton}>
-                Cancel
-              </button>
-              <button type="submit" disabled={pending} className={`${primaryButton} ml-auto max-sm:flex-1`}>
-                Save
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" disabled={pending} onClick={() => void submit(draft, true)} className={ghostButton}>
-                Stop here
-              </button>
-              <div className="ml-auto flex gap-2 max-sm:flex-1 max-sm:justify-end">
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => go(show(cards, openFrom(cards, index + 1)))}
-                  className={ghostButton}
-                >
-                  Skip
+        {!video && (
+          <div className="flex items-center gap-2 rounded-b-xl border-t border-zinc-200 bg-white px-3 py-2 sm:px-4 sm:py-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-zinc-800 dark:bg-zinc-900">
+            {returnTo ? (
+              <>
+                <button type="button" disabled={pending} onClick={() => go(show(cards, { kind: returnTo }))} className={ghostButton}>
+                  Cancel
                 </button>
-                <button type="submit" disabled={pending} className={`${primaryButton} max-sm:flex-1`}>
-                  Next
+                <button type="submit" disabled={pending} className={`${primaryButton} ml-auto max-sm:flex-1`}>
+                  Save
                 </button>
-              </div>
-            </>
-          )}
-        </div>
+              </>
+            ) : (
+              <>
+                <button type="button" disabled={pending} onClick={() => void submit(draft, true)} className={ghostButton}>
+                  Stop here
+                </button>
+                <div className="ml-auto flex gap-2 max-sm:flex-1 max-sm:justify-end">
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => go(show(cards, openFrom(cards, index + 1)))}
+                    className={ghostButton}
+                  >
+                    Skip
+                  </button>
+                  <button type="submit" disabled={pending} className={`${primaryButton} max-sm:flex-1`}>
+                    Next
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </form>
     );
   } else if (screen.kind === "closed") {
@@ -304,6 +329,7 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
   } else {
     const review = screen.kind === "review";
     const openCount = cards.length - savedCount;
+    const pronoun = savedCount === 1 ? "it" : "them";
     body = (
       <section key={screen.kind} aria-labelledby={`${uid}-end`} className={cardClass}>
         {savedCount > 0 && <Meter cards={cards} className="overflow-hidden rounded-t-[11px]" />}
@@ -322,9 +348,9 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
           </h3>
           <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
             {review
-              ? `You can change them until ${deadline}.`
+              ? `You can change ${pronoun} until ${deadline}.`
               : savedCount > 0
-                ? `Only ${hiringTeam} sees them. You can change them until ${deadline}.`
+                ? `Only ${hiringTeam} sees ${pronoun}. You can change ${pronoun} until ${deadline}.`
                 : "Your application is complete as it is."}
           </p>
           {notice && <Notice text={notice} />}
@@ -369,14 +395,22 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
   const minutes = estimatedMinutes(cards);
 
   return (
-    <section aria-labelledby={`${uid}-title`} className="mt-10">
-      <h2 id={`${uid}-title`} className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-        A few quick questions
-      </h2>
+    <section aria-labelledby={`${uid}-title`} className={singleVideo ? "mt-4" : "mt-10"}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 id={`${uid}-title`} className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+          {singleVideo ? "An optional video question" : "A few quick questions"}
+        </h2>
+        {singleVideo && screen.kind === "question" && (
+          <button type="button" className={ghostButton} disabled={pending} onClick={() => go(show(cards, DONE))}>
+            {screen.returnTo ? "Cancel" : "Skip"}
+          </button>
+        )}
+      </div>
       {screen.kind === "question" && (
-        <p className="mt-1 max-w-prose text-sm leading-6 text-pretty text-zinc-600 dark:text-zinc-400">
-          Optional, about {minutes} {minutes === 1 ? "minute" : "minutes"}. Only {hiringTeam} sees your
-          answers. You can change them until {deadline}.
+        <p className={`max-w-prose text-sm text-pretty text-zinc-600 dark:text-zinc-400 ${singleVideo ? "leading-5" : "mt-1 leading-6"}`}>
+          {singleVideo
+            ? `Only ${hiringTeam} sees your video. You can change it until ${deadline}.`
+            : `Optional, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Only ${hiringTeam} sees your answers. You can change them until ${deadline}.`}
         </p>
       )}
       <p role="status" className="sr-only">
@@ -386,7 +420,7 @@ export function InsightDeck({ applicationId, insights }: { applicationId: string
         {failure}
       </p>
 
-      <div className="relative mt-4 pb-4">
+      <div className={singleVideo ? "relative mt-2" : "relative mt-4 pb-4"}>
         <div
           aria-hidden="true"
           className={`absolute inset-x-6 top-4 bottom-0 rounded-xl border border-zinc-200 bg-zinc-100 transition-opacity motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900 ${plates >= 2 ? "opacity-100" : "opacity-0"}`}

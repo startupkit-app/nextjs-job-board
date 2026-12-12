@@ -1,6 +1,9 @@
 import type { ApplicationForm, ResumeRequirements, UploadMeta } from "./kit";
 
-export type UploadTarget = { kind: "job"; token: string; field: string } | { kind: "talent_pool" };
+export type UploadTarget =
+  | { kind: "job"; token: string; field: string }
+  | { kind: "talent_pool" }
+  | { kind: "insight_video"; applicationId: string; id: string };
 
 export type UploadConstraints = Pick<ResumeRequirements, "content_types" | "max_byte_size">;
 
@@ -17,6 +20,11 @@ export const FORM_FILE_CONSTRAINTS: UploadConstraints = {
     "image/gif",
     "image/webp",
   ],
+  max_byte_size: 25 * 1024 * 1024,
+};
+
+export const VIDEO_CONSTRAINTS: UploadConstraints = {
+  content_types: ["video/webm", "video/mp4"],
   max_byte_size: 25 * 1024 * 1024,
 };
 

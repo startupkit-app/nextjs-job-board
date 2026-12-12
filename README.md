@@ -24,6 +24,9 @@ and instant cache busting via webhooks.
   the API sends, save per card, Skip (sends nothing) and Stop here. The apply action keeps the
   answer token in an httpOnly session cookie signed with your secret key, so page JavaScript,
   client state, action arguments and URLs never carry it
+- **[Optional video answers](APPLY.md#video-answers)** — candidates can watch the hiring team's
+  introduction, record or select a reply, review it, then choose whether to share it. The application is
+  already complete. The site needs no Mux key.
 - **Direct-to-storage resume uploads** — the browser computes an MD5 checksum, a Server Action
   presigns the upload with your secret key, and the file PUTs straight to storage. Large files
   never touch your Next.js server (no Vercel 4.5 MB body-limit issues), with a real progress bar.
@@ -105,6 +108,8 @@ presigns, the action:
   [`lib/upload-rules.ts`](lib/upload-rules.ts), because the API publishes none for it;
 - ties the upload to an open job that has that file field, or to an open talent pool, read
   from the same cached schema the form renders from;
+- for a video reply, verifies the signed application cookie and requests a ticket for that
+  specific question. Kit checks that the question is open on the same application.
 - allows each visitor 10 presigns an hour, keyed on their IP.
 
 The throttle lives in each server instance's memory, so it is a brake on one abusive client,
@@ -192,9 +197,9 @@ so the key can never be bundled into a client component.
 [`lib/kit-tracker.ts`](lib/kit-tracker.ts) is the one other import: the browser-side analytics
 tracker, which only ever sees the publishable key.
 
-The dependency is pinned as `^0.7.0`. A caret on a `0.x` version does not cross minor releases,
-so picking up a new SDK minor is always a deliberate edit here rather than something `npm install`
-does on its own — worth knowing when the API grows a field the template wants to read.
+The template installs `^0.9.0`. On this version, `lib/kit.ts` requests video tickets through the
+public endpoint directly. Once you upgrade to `@startupkit-app/jobs@^0.10.0`, the same code uses
+the SDK's `createInsightVideoUpload` method. A caret on a `0.x` version stays within that minor.
 
 ## API surface used
 
@@ -206,6 +211,7 @@ Base URL `https://app.startupkit.app`, auth via `Authorization: Bearer sk_…`:
 | `GET /api/public/v1/jobs/:public_token`        | Job detail, application form schema, JSON-LD               |
 | `POST /api/public/v1/direct_uploads`           | Presigning resume/file uploads (server action)             |
 | `POST /api/public/v1/jobs/:token/applications` | Submitting applications (server action)                    |
+| `POST /api/public/v1/insight_answers/:id/video_upload` | Presigning an optional video reply (server action) |
 | `PATCH /api/public/v1/insight_answers/:id`     | Optional answers after apply (server action)               |
 | `GET /api/public/v1/talent_pool`               | Talent-pool form schema: fields, consent terms, resume     |
 | `POST /api/public/v1/talent_pool/entries`      | Talent-pool signups (server action)                        |
@@ -246,6 +252,7 @@ app/
       apply-form.tsx              # Client: dynamic field/question renderer, useActionState
       insight-deck.tsx            # Client: optional questions after apply, one card at a time
       insight-question-input.tsx  # One card's native input per question type
+      insight-video.tsx           # Recruiter prompt, local recording, preview and direct upload
       actions.ts                  # Server Actions: submitApplication, answerInsight
   talent-pool/
     page.tsx                      # Talent-pool schema + consent terms (ISR 300s)

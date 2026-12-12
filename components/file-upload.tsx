@@ -184,7 +184,7 @@ export function FileUpload({
 }
 
 /** XHR (not fetch) so we can report upload progress. */
-function putWithProgress(
+export function putWithProgress(
   url: string,
   headers: Record<string, string>,
   file: File,
