@@ -51,6 +51,8 @@ tagged or released to a registry, so entries are grouped by date instead of vers
 
 ### Changed
 
+- Requires `@startupkit-app/jobs` 0.10.0. Video uploads now go through the SDK's
+  `createInsightVideoUpload`; the fallback in `lib/kit.ts` stays for forks still on 0.9
 - The job-alert form runs Turnstile quietly: hidden unless Cloudflare needs the visitor, started
   on the first interaction with the form, and a quick submit waits for the token. `Turnstile`
   takes a `quiet` prop; the apply and talent-pool forms keep the visible widget
